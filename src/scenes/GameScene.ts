@@ -5,7 +5,7 @@ import { BoardRenderer, BOARD_SIZE } from '../ui/BoardRenderer';
 import { NextTileUI } from '../ui/NextTileUI';
 import { setupCamera } from '../ui/Camera';
 import { COLORS, FONT_MONO, PX, VIEW_W, VIEW_H, tierOf, valueColor, lighten, hex, TIER_GATES } from '../ui/Theme';
-import { panel, txt, keyButton, BouncyText, pixTex, pimg, chipTex } from '../ui/Pixel';
+import { panel, txt, keyButton, BouncyText, pixTex, pimg } from '../ui/Pixel';
 import { Background } from '../fx/Background';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
@@ -34,8 +34,8 @@ export class GameScene extends Phaser.Scene {
   private chain = 0;
   private gameOver = false;
   private runBestTile = 0;
-  private rescues = 0;
-  private rescueText!: Phaser.GameObjects.Text;
+  private hearts = 0;
+  private heartIcons: Phaser.GameObjects.Image[] = [];
 
   private scoreText!: Phaser.GameObjects.Text;
   private bestText!: Phaser.GameObjects.Text;
@@ -55,7 +55,7 @@ export class GameScene extends Phaser.Scene {
     this.chain = 0;
     this.gameOver = false;
     this.shownScore.v = 0;
-    this.rescues = BALANCE.rescueStart;
+    this.hearts = BALANCE.rescueStart;
 
     this.bg = new Background(this, 'game');
     this.sfx = new Sfx(this);
@@ -140,10 +140,12 @@ export class GameScene extends Phaser.Scene {
     this.milestoneFill = pimg(this, 189, 159, 'px-sq').setDepth(21).setScale(0, PX * 3);
     this.milestoneText = txt(this, 348, 143, '', { size: 12, color: COLORS.goldHex }).setOrigin(1, 0.5).setDepth(21);
     this.chainText = txt(this, 348, 77, '', { size: 12, color: COLORS.redHex }).setOrigin(1, 0.5).setDepth(21).setAlpha(0);
-    // 리스핀 남은 개수 (칩 아이콘)
-    pimg(this, 120, 77, chipTex(this, 4, COLORS.teal, 0xffffff), 0.5, 4.5 / 12).setDepth(21);
-    this.rescueText = txt(this, 135, 77, '', { size: 12, color: COLORS.tealHex }).setOrigin(0, 0.5).setDepth(21);
-    this.updateRescueText();
+    // 하트 (목숨)
+    this.heartIcons = [];
+    for (let i = 0; i < BALANCE.rescueStart; i++) {
+      this.heartIcons.push(this.add.image(126 + i * 27, 77, 'heart').setScale(2).setDepth(21));
+    }
+    this.updateHearts();
     this.updateMilestone(false);
 
     // NEXT 카드 홀더 (펠트)
@@ -151,26 +153,32 @@ export class GameScene extends Phaser.Scene {
     txt(this, NEXT_X, 76, 'NEXT', { size: 12, color: COLORS.goldHex }).setOrigin(0.5).setDepth(20);
   }
 
-  private updateRescueText(): void {
-    this.rescueText.setText(`리스핀 ×${this.rescues}`).setColor(this.rescues > 0 ? COLORS.tealHex : '#6b5f80');
+  private updateHearts(): void {
+    this.heartIcons.forEach((h, i) => h.setTexture(i < this.hearts ? 'heart' : 'heart-empty'));
   }
 
-  /** 막혔을 때: 리스핀으로 1·2 카드를 치우고 계속 */
+  /** 막혔을 때: 하트 하나를 쓰고 1·2·3 카드를 치운 뒤 계속 */
   private doRescue(): void {
     this.isAnimating = true;
     this.buffered = null;
-    this.rescues--;
-    this.updateRescueText();
-    this.fx.lastChance();
+    this.hearts--;
+    const icon = this.heartIcons[this.hearts];
+    // 아이콘이 부르르 떨다가 비고, 그 자리에서 천사가 날아오른다
+    if (icon) {
+      this.tweens.add({ targets: icon, x: icon.x + 3, duration: 40, yoyo: true, repeat: 3,
+        onComplete: () => { this.updateHearts(); this.fx.angel(icon.x, icon.y); } });
+    }
+    this.sfx.play('blocked', { volume: 0.4, rate: 0.7 });
+    this.time.delayedCall(450, () => this.fx.lastChance(this.hearts));
     this.fx.shake(6, 300);
-    this.time.delayedCall(650, () => {
+    this.time.delayedCall(1100, () => {
       const removed = this.board.rescue();
       removed.forEach((t, i) => {
         const c = this.boardRenderer.detach(t.id);
-        if (c) this.fx.flyAway(c, i * 70);
+        if (c) this.fx.flyAway(c, i * 50);
       });
       this.sfx.coins(Math.min(12, removed.length * 2));
-      this.time.delayedCall(removed.length * 70 + 450, () => {
+      this.time.delayedCall(removed.length * 50 + 450, () => {
         this.boardRenderer.render(this.board.getGrid());
         this.setScore(this.scoreMgr.boardScore(this.board.getGrid()));
         this.isAnimating = false;
@@ -333,7 +341,7 @@ export class GameScene extends Phaser.Scene {
   private finishMove(): void {
     this.isAnimating = false;
     if (this.board.isGameOver()) {
-      if (this.rescues > 0) this.doRescue(); else this.onGameOver();
+      if (this.hearts > 0) this.doRescue(); else this.onGameOver();
       return;
     }
     if (this.buffered) {
@@ -391,7 +399,7 @@ export class GameScene extends Phaser.Scene {
       setup, board: this.board, scene: this,
       move: (d: Direction) => this.handleMove(d),
       stuck: () => {
-        // 왼쪽으로 밀면 꽉 막히는 판 (리스핀 확인용)
+        // 왼쪽으로 밀면 꽉 막히는 판 (하트 소모 확인용)
         this.board.setValues([[3, 6, 3, 6], [6, 1, 6, 3], [3, 6, 2, 6], [0, 6, 3, 6]]);
         this.board.forceNext(12);
         this.boardRenderer.render(this.board.getGrid());

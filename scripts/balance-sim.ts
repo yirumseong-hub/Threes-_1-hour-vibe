@@ -199,22 +199,22 @@ function run(label: string, policy: Policy, games: number, apply?: () => void, r
 
 const N = Number(process.argv[2] ?? 400);
 const base = { ...BALANCE };
-const reset = () => { Object.assign(BALANCE, base); JOKER_RULE.maxTarget = 24; };
+const baseCap = JOKER_RULE.maxTarget;
+const reset = () => { Object.assign(BALANCE, base); JOKER_RULE.maxTarget = baseCap; };
 
 const MODE = process.argv[3] ?? 'all';
 console.log(`\n=== THREES 밸런스 시뮬레이션 (${N}판씩, 고정 시드) ===\n`);
-const set = (o: Partial<typeof BALANCE> & { cap?: number }) => () => { const { cap, ...rest } = o; Object.assign(BALANCE, rest); JOKER_RULE.maxTarget = cap ?? 24; };
+const set = (o: Partial<typeof BALANCE> & { cap?: number }) => () => { const { cap, ...rest } = o; Object.assign(BALANCE, rest); JOKER_RULE.maxTarget = cap ?? JOKER_RULE.maxTarget; };
 if (MODE === 'variants') {
   const players: [string, Policy][] = [['초보', novicePolicy], ['보통', noisy(0.3)], ['캐주얼', greedyPolicy]];
   if (process.argv[4] === 'expert') players.push(['숙련', expertPolicy]);
   const variants: [string, Partial<typeof BALANCE> & { cap?: number }][] = [
-    ['이전 (조커·리스핀 없음)', { jokerChance: 0, rescueStart: 0 }],
-    ['최종 채택: 조커 1/10 (24 이하만) + 리스핀 1', {}],
-    ['조커 상한 없음 (숙련자 1536 폭증)', { cap: 1e9 }],
-    ['조커만 (리스핀 없음)', { rescueStart: 0 }],
-    ['리스핀만 (조커 없음)', { jokerChance: 0 }],
-    ['+ 48·192 달성 시 리스핀 추가 (너무 쉬움)', { rescueGates: [48, 192] }],
+    ['원작 규칙', { jokerChance: 0, rescueStart: 0, bonusMinMax: 48, bonusChance: 1 / 21, bonusDivisor: 8 }],
+    ['2차 (조커 1/10·24 이하, 리스핀 1: 1·2 정리)', { cap: 24, rescueStart: 1, clearUpTo: 2, bonusMinMax: 48, bonusChance: 1 / 21, bonusDivisor: 8 }],
+    ['최종 (하트 3: 1·2·3 정리, 조커 상한 없음, 보너스 강화)', {}],
   ];
+
+
   for (const [vn, vo] of variants) {
     console.log(`\n— ${vn} —`);
     for (const [pn, pol] of players) run(`  ${pn}`, pol, N, set(vo), reset);

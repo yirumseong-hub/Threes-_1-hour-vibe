@@ -47,12 +47,13 @@ export const TILE_VALUES = [1, 2, 3, 6, 12, 24, 48, 96, 192, 384, 768, 1536, 307
 /** 밸런스 파라미터 (balance-sim으로 검증한 값) */
 export const BALANCE = {
   startTiles: 9,          // 시작 시 덱에서 뽑아 배치하는 타일 수 (원작 9)
-  bonusMinMax: 48,        // 보드 최대값이 이 이상이어야 보너스 등장
-  bonusChance: 1 / 21,    // 보너스 확률 (원작 1/21)
-  bonusDivisor: 8,        // 보너스 최대값 = 보드 최대값 / 8
+  bonusMinMax: 24,        // 보드 최대값이 이 이상이어야 보너스 등장 (원작 48)
+  bonusChance: 1 / 12,    // 보너스 확률 (원작 1/21)
+  bonusDivisor: 4,        // 보너스 최대값 = 보드 최대값 / 4 (원작 /8)
   jokerMinMax: 12,        // 보드 최대값이 이 이상이면 조커 등장 가능
-  jokerChance: 1 / 10,    // 조커 확률 (조커는 24 이하 카드와만 합체: TileMergeRules.JOKER_RULE)
-  rescueStart: 1,         // 판 시작 시 리스핀 개수 (막혔을 때 1·2 카드 전부 치우기)
+  jokerChance: 1 / 10,    // 조커 확률 (어떤 카드와도 합체해 두 배)
+  rescueStart: 3,         // 하트 개수: 막힐 때마다 하나 쓰고 작은 카드를 치운다
+  clearUpTo: 3,           // 하트를 쓸 때 치우는 카드 상한 (조커 -1 포함)
   rescueGates: [] as number[],  // 이 값을 처음 만들 때마다 리스핀 +1
 };
 
@@ -267,7 +268,7 @@ export class Board {
   }
 
   /**
-   * 리스핀: 판 위의 1·2 카드를 전부 치운다. 1·2가 하나도 없으면 가장 작은 카드 3장을 치운다.
+   * 하트 소모: 판 위의 작은 카드(1·2·3, 조커)를 전부 치운다. 하나도 없으면 가장 작은 카드 3장.
    * 반환: 치운 타일들
    */
   rescue(): { id: string; value: number; r: number; c: number }[] {
@@ -276,7 +277,7 @@ export class Board {
       const t = this.grid[r][c];
       if (t) cells.push({ id: t.id, value: t.value, r, c });
     }
-    let pick = cells.filter(t => t.value === 1 || t.value === 2 || t.value === WILD);
+    let pick = cells.filter(t => t.value <= BALANCE.clearUpTo);
     if (pick.length === 0) pick = [...cells].sort((a, b) => a.value - b.value).slice(0, 3);
     for (const t of pick) this.grid[t.r][t.c] = null;
     this.lastMove = null;

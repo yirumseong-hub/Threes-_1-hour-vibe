@@ -77,7 +77,7 @@ for (const [dir, check] of [
 eq(row([WILD, 1, 0, 0], 'left'), [3, 0, 0, 0], '조커 + 1 = 3');
 eq(row([2, WILD, 0, 0], 'left'), [3, 0, 0, 0], '2 + 조커 = 3');
 eq(row([WILD, 24, 0, 0], 'left'), [48, 0, 0, 0], '조커 + 24 = 48');
-eq(row([WILD, 48, 0, 0], 'left'), [WILD, 48, 0, 0], '조커는 48 이상과 합체 불가');
+eq(row([WILD, 768, 0, 0], 'left'), [1536, 0, 0, 0], '조커 + 768 = 1536 (상한 없음)');
 eq(row([WILD, WILD, 0, 0], 'left'), [WILD, WILD, 0, 0], '조커끼리는 불가');
 {
   const b = new Board(() => 0.5);
@@ -91,11 +91,12 @@ eq(row([WILD, WILD, 0, 0], 'left'), [WILD, WILD, 0, 0], '조커끼리는 불가'
   b.setValues([[3, 6, 3, 6], [6, 3, 6, 1], [3, 6, 2, 6], [6, 1, 6, 3]]);
   eq(b.isGameOver(), true, '막힌 판');
   const removed = b.rescue();
-  eq(removed.map(t => t.value).sort(), [1, 1, 2], '리스핀: 1·2 전부 제거');
-  eq(b.isGameOver(), false, '리스핀 후 다시 움직일 수 있음');
+  eq(removed.length, 8, '하트 소모: 1·2·3 전부 제거 (3×5, 1×2, 2×1)');
+  eq(removed.every(t => t.value <= 3), true, '1·2·3만 제거');
+  eq(b.isGameOver(), false, '하트 소모 후 다시 움직일 수 있음');
   const b2 = new Board(() => 0.5);
-  b2.setValues([[3, 6, 3, 6], [6, 3, 6, 3], [3, 6, 3, 6], [6, 3, 6, 12]]);
-  eq(b2.rescue().length, 3, '1·2가 없으면 가장 작은 카드 3장 제거');
+  b2.setValues([[12, 6, 12, 6], [6, 12, 6, 12], [12, 6, 12, 6], [6, 12, 6, 24]]);
+  eq(b2.rescue().length, 3, '1·2·3이 없으면 가장 작은 카드 3장 제거');
 }
 
 console.log(`\n규칙 테스트: ${pass} 통과, ${fail} 실패`);

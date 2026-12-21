@@ -142,6 +142,34 @@ export class Sfx {
     o.connect(g).connect(this.master!); o.start(t); o.stop(t + dur + 0.02);
   }
 
+  /** 천사: 부드러운 합창(사인파 화음) + 하프 글리산도 */
+  angel(): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t0 = ctx.currentTime;
+    // 합창: 천천히 차오르는 사인 + 비브라토
+    for (const semi of [0, 4, 7, 11, 14]) {
+      const o = ctx.createOscillator(); o.type = 'sine';
+      o.frequency.value = 523.25 * Math.pow(2, semi / 12);
+      const lfo = ctx.createOscillator(); lfo.frequency.value = 5 + Math.random();
+      const lg = ctx.createGain(); lg.gain.value = 4;
+      lfo.connect(lg).connect(o.frequency);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(0.05, t0 + 0.35);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 1.9);
+      o.connect(g).connect(this.master!);
+      o.start(t0); lfo.start(t0); o.stop(t0 + 2); lfo.stop(t0 + 2);
+    }
+    // 하프: 위로 올라가는 아르페지오
+    [0, 4, 7, 12, 16, 19, 24, 28].forEach((semi, i) => {
+      const t = t0 + 0.05 + i * 0.06;
+      const o = ctx.createOscillator(); o.type = 'triangle';
+      o.frequency.value = 659.25 * Math.pow(2, semi / 12);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.08, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g).connect(this.master!); o.start(t); o.stop(t + 0.55);
+    });
+  }
+
   /** 화음 패드: 전설 합체용 (톱니파 + 로우패스 = 신스 코러스 느낌) */
   chord(rootHz: number, semis: number[], dur = 1.4, vol = 0.12): void {
     if (!this.ready()) return;

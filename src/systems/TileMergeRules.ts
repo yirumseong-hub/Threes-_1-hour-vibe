@@ -1,7 +1,7 @@
 /** 조커(★): 어떤 카드와도 합쳐지는 와일드 카드. 값 -1로 표현한다. */
 export const WILD = -1;
-/** 조커가 합칠 수 있는 최대 카드 값 (큰 카드를 공짜로 두 배 만드는 건 막는다) */
-export const JOKER_RULE = { maxTarget: 24 };
+/** 조커가 합칠 수 있는 최대 카드 값 (상한 없음: 큰 카드도 두 배 → 큰 숫자까지 시원하게) */
+export const JOKER_RULE = { maxTarget: Number.MAX_SAFE_INTEGER };
 
 export class TileMergeRules {
   canMerge(a: number, b: number): boolean {

@@ -408,11 +408,42 @@ export class FxDirector {
     this.sfx.coins(4);
   }
 
-  /** 리스핀 예고 */
-  lastChance(): void {
-    this.announce('리스핀!', 'LAST CHANCE  ·  1·2 카드를 전부 치웁니다', COLORS.brass, 0x0f3b2a, 1000, 36);
-    this.sfx.riser(0.6, 0.2);
+  /** 하트 소모 예고 */
+  lastChance(left: number): void {
+    this.announce('♥ -1', `${left > 0 ? `남은 하트 ${left}개` : '마지막 하트!'}  ·  1·2·3 카드를 치웁니다`, 0xff3355, 0x2a1b4a, 1000, 48);
     this.onMarquee?.('race', 1400);
+  }
+
+  /** 하트가 천사 날개를 달고 하늘로 올라간다 */
+  angel(x: number, y: number): void {
+    const halo = this.scene.add.image(0, -21, 'halo').setScale(PX);
+    const heart = this.scene.add.image(0, 0, 'heart').setScale(PX);
+    const wl = this.scene.add.image(-9, -3, 'wing').setScale(PX).setOrigin(1, 0.7).setFlipX(true);
+    const wr = this.scene.add.image(9, -3, 'wing').setScale(PX).setOrigin(0, 0.7);
+    const glow = this.scene.add.image(0, 0, 'fx-light_01').setBlendMode('ADD').setScale(0.9).setAlpha(0.6).setTint(0xfff0c0);
+    const a = this.scene.add.container(x, y, [glow, wl, wr, heart, halo]).setScale(0.6).setDepth(95);
+    wl.setScale(PX, 0); wr.setScale(PX, 0); halo.setAlpha(0);
+    // ① 하트가 판 한가운데로 툭 떨어지고 → ② 날개가 펴지며 후광 → ③ 파닥이며 살랑살랑 하늘로
+    const cx = VIEW_W / 2, cy = this.geom.top + this.geom.size / 2;
+    this.scene.tweens.add({ targets: a, x: cx, y: cy, scale: 2, duration: 320, ease: 'Quad.In' });
+    this.scene.tweens.add({ targets: [wl, wr], scaleY: PX, delay: 320, duration: 240, ease: 'Back.Out' });
+    this.scene.tweens.add({ targets: halo, alpha: 1, y: -24, delay: 380, duration: 300, ease: 'Back.Out' });
+    this.scene.tweens.add({ targets: wl, angle: { from: 18, to: -24 }, duration: 140, yoyo: true, repeat: 10, delay: 560, ease: 'Sine.InOut' });
+    this.scene.tweens.add({ targets: wr, angle: { from: -18, to: 24 }, duration: 140, yoyo: true, repeat: 10, delay: 560, ease: 'Sine.InOut' });
+    this.scene.time.delayedCall(330, () => { this.burst('star', 18, cx, cy, [0xffffff, 0xfff0a0, 0xffc0d0]); this.ring(cx, cy, 0xfff0c0, 3, 500, 'circle_02', 0.8); });
+    const sway = { t: 0 };
+    this.scene.tweens.add({
+      targets: sway, t: 1, delay: 620, duration: 2200, ease: 'Sine.In',
+      onUpdate: () => {
+        a.y = cy - sway.t * (cy + 120);
+        a.x = cx + Math.sin(sway.t * Math.PI * 3) * 50;
+        if (Math.random() < 0.45) this.burst('star', 1, a.x + (Math.random() - 0.5) * 30, a.y + 10, [0xffffff, 0xfff0a0, 0xffc0d0]);
+      },
+      onComplete: () => a.destroy(true),
+    });
+    this.scene.tweens.add({ targets: a, alpha: 0, delay: 2400, duration: 420 });
+    this.burst('star', 10, x, y, [0xffffff, 0xff3355]);
+    this.scene.time.delayedCall(320, () => this.sfx.angel());
   }
 
   /** 카드 하나가 칩처럼 튕겨 나가며 사라짐 */

@@ -132,6 +132,26 @@ export function makeBaseTextures(scene: Phaser.Scene): void {
     rows.forEach((r, y) => [...r].forEach((ch, x) => ch === 'X' && p.px(x, y, 0xffffff)));
   });
   // 전구: 켜짐/꺼짐
+  // 하트 (꽉 찬 / 빈) 11×10, 천사 날개 12×9, 후광 11×4
+  const HEART = ['.XX...XX.', 'XXXX.XXXX', 'XXXXXXXXX', 'XXXXXXXXX', '.XXXXXXX.', '..XXXXX..', '...XXX...', '....X....'];
+  const stamp = (p: Painter, rows: string[], ox: number, oy: number, c: number) =>
+    rows.forEach((r, y) => [...r].forEach((ch, x) => ch === 'X' && p.px(ox + x, oy + y, c)));
+  const outlined = (p: Painter, rows: string[], fill: number) => {
+    for (const [dx, dy] of [[0, 1], [2, 1], [1, 0], [1, 2]]) stamp(p, rows, dx, dy, COLORS.ink);
+    stamp(p, rows, 1, 1, fill);
+  };
+  pixTex(scene, 'heart', 11, 10, p => { outlined(p, HEART, 0xff3355); p.px(3, 2, 0xffffff); p.px(2, 3, 0xffb3c0); p.rect(3, 7, 5, 1, 0xc4163a); });
+  pixTex(scene, 'heart-empty', 11, 10, p => { outlined(p, HEART, 0x3a2140); p.px(3, 2, 0x5a3a60); });
+  const WING = ['.......XXXX', '.....XXXXXX', '...XXXXXXXX', '.XXXXXXXXX.', 'XXXXXXXXX..', 'XXXXXXX....', '.XXXXX.....'];
+  pixTex(scene, 'wing', 13, 9, p => {
+    outlined(p, WING, 0xffffff);
+    for (const [x, y, w] of [[6, 3, 4], [3, 4, 5], [2, 5, 4], [2, 6, 3]]) p.rect(x, y, w, 1, 0xcfe3ff);
+  });
+  pixTex(scene, 'halo', 11, 4, p => {
+    p.rect(2, 0, 7, 1, COLORS.brass); p.rect(0, 1, 2, 2, COLORS.brass); p.rect(9, 1, 2, 2, COLORS.brass); p.rect(2, 3, 7, 1, COLORS.brass);
+    p.rect(3, 0, 3, 1, 0xfff4b8);
+  });
+
   // 7×7: 검은 테 + 몸통. 켜진 전구는 흰 몸통이라 틴트 색이 그대로 나온다
   pixTex(scene, 'bulb-on', 7, 7, p => {
     p.circle(3, 3, 3, COLORS.ink); p.circle(3, 3, 2, 0xffffff); p.px(2, 2, 0xffffff);
