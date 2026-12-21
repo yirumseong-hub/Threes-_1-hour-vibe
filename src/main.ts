@@ -11,7 +11,8 @@ import { CRTPipeline } from './fx/Shaders';
 const origText = Phaser.GameObjects.GameObjectFactory.prototype.text;
 Phaser.GameObjects.GameObjectFactory.prototype.text = function (this: Phaser.GameObjects.GameObjectFactory, ...args: Parameters<typeof origText>) {
   const t = origText.apply(this, args);
-  t.setResolution(Math.min(3, (window.devicePixelRatio || 1) * 1.5));
+  // Canvas 렌더러에서는 해상도 배율이 글자 크기를 키워버리므로 WebGL에서만 적용
+  if (this.scene.sys.game.renderer.type === Phaser.WEBGL) t.setResolution(Math.min(3, (window.devicePixelRatio || 1) * 1.5));
   return t;
 };
 

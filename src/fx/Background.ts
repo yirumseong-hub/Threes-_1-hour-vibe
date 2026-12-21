@@ -36,9 +36,18 @@ export class Background {
     if (isWebGL(scene)) {
       this.shader = scene.add.shader(swirlShader(this.pal.c1, this.pal.c2, this.pal.c3), VIEW_W / 2, VIEW_H / 2, VIEW_W * 1.2, VIEW_H * 1.2).setDepth(-20);
     } else {
-      const g = scene.add.graphics().setDepth(-20);
-      g.fillGradientStyle(this.pal.c1, this.pal.c1, this.pal.c3, this.pal.c3, 1);
-      g.fillRect(-60, -60, VIEW_W + 120, VIEW_H + 120);
+      // Canvas 대체: 그라데이션 캔버스 텍스처 + 천천히 떠도는 색 덩어리
+      const key = `bg-${palette}`;
+      if (!scene.textures.exists(key)) {
+        const t = scene.textures.createCanvas(key, 64, 96)!;
+        const ctx = t.getContext();
+        const h = (c: number) => '#' + c.toString(16).padStart(6, '0');
+        const g = ctx.createRadialGradient(20, 30, 4, 32, 48, 70);
+        g.addColorStop(0, h(this.pal.c1)); g.addColorStop(0.55, h(this.pal.c2)); g.addColorStop(1, h(this.pal.c3));
+        ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 96); t.refresh();
+      }
+      const img = scene.add.image(VIEW_W / 2, VIEW_H / 2, key).setDisplaySize(VIEW_W * 1.3, VIEW_H * 1.3).setDepth(-20);
+      scene.tweens.add({ targets: img, angle: 6, scale: img.scale * 1.08, duration: 6000, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
     }
     scene.events.on(Phaser.Scenes.Events.UPDATE, this.tick, this);
     scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(Phaser.Scenes.Events.UPDATE, this.tick, this));
