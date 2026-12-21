@@ -1,15 +1,17 @@
 import Phaser from 'phaser';
 import { Grid, Tile, Direction, MoveInfo, SpawnInfo } from '../systems/Board';
-import { COLORS, FONT_NUM, isLegendary, valueColor, lighten } from './Theme';
+import { COLORS, PX, isLegendary, isFoil, valueColor, lighten, darken } from './Theme';
 import {
-  tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize,
+  tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont,
   faceColor, TEX_SCALE,
 } from './TileTextures';
+import { pixTex, pimg } from './Pixel';
+import { Marquee } from '../fx/Marquee';
 
-export const TILE_SIZE = 100;
-export const GAP = 10;
-export const BOARD_SIZE = 4 * TILE_SIZE + 5 * GAP;
-const BOARD_R = 26;
+export const TILE_SIZE = 99;
+export const GAP = 12;
+export const BOARD_SIZE = 4 * TILE_SIZE + 5 * GAP;   // 456
+const FRAME = 21;                                      // 전구가 박히는 테두리 두께 (논리 px)
 export const MOVE_MS = 105;
 export const SPAWN_MS = 120;
 
@@ -53,27 +55,43 @@ export class BoardRenderer {
   getSprite(id: string): TileSprite | undefined { return this.sprites.get(id); }
   allSprites(): IterableIterator<TileSprite> { return this.sprites.values(); }
 
-  drawBackground(): void {
-    const g = this.scene.add.graphics();
-    const { ox, oy } = this;
-    // 바깥 그림자 + 두께
-    g.fillStyle(0x000000, 0.35);
-    g.fillRoundedRect(ox - 6, oy + 4, BOARD_SIZE + 12, BOARD_SIZE + 16, BOARD_R + 4);
-    g.fillStyle(COLORS.panelEdge, 1);
-    g.fillRoundedRect(ox - 8, oy - 8, BOARD_SIZE + 16, BOARD_SIZE + 20, BOARD_R + 6);
-    g.fillStyle(COLORS.panel, 1);
-    g.fillRoundedRect(ox - 8, oy - 8, BOARD_SIZE + 16, BOARD_SIZE + 12, BOARD_R + 6);
-    // 칸
-    for (let r = 0; r < 4; r++)
-      for (let c = 0; c < 4; c++) {
-        const x = this.tileX(c) - TILE_SIZE / 2, y = this.tileY(r) - TILE_SIZE / 2;
-        g.fillStyle(COLORS.cellEdge, 1);
-        g.fillRoundedRect(x, y, TILE_SIZE, TILE_SIZE + 4, 16);
-        g.fillStyle(COLORS.cell, 1);
-        g.fillRoundedRect(x, y + 4, TILE_SIZE, TILE_SIZE, 16);
+  marquee?: Marquee;
+
+  /** 카지노 테이블: 황동 테두리 + 전구 + 펠트 바닥 + 움푹한 칸 */
+  drawBackground(withBulbs = true): void {
+    const A = Math.round((BOARD_SIZE + FRAME * 2) / PX);      // 전체 아트 크기
+    const F = Math.round(FRAME / PX);
+    const key = pixTex(this.scene, `table-${A}`, A, A + 6, p => {
+      p.shape(1, 4, A - 1, A + 2, 6, 0x000000, 0.5);
+      p.shape(0, 0, A, A + 3, 6, COLORS.ink);
+      p.shape(1, 1, A - 2, A + 1, 5, COLORS.redLo);          // 두께
+      p.shape(1, 1, A - 2, A - 2, 5, COLORS.red);              // 붉은 쿠션 테두리
+      p.rect(6, 2, A - 12, 1, lighten(COLORS.red, 0.4));
+      p.outline(2, 2, A - 4, A - 4, 4, darken(COLORS.red, 0.15));
+      // 황동 안쪽 테
+      p.shape(F - 2, F - 2, A - (F - 2) * 2, A - (F - 2) * 2, 3, COLORS.ink);
+      p.shape(F - 1, F - 1, A - (F - 1) * 2, A - (F - 1) * 2, 2, COLORS.brass);
+      p.rect(F, F - 1, A - F * 2, 1, 0xfff0b0);
+      // 펠트
+      p.shape(F, F, A - F * 2, A - F * 2, 2, COLORS.felt);
+      p.dither(F + 1, F + 1, A - F * 2 - 2, A - F * 2 - 2, COLORS.feltHi, 0.25);
+      // 칸: 움푹 들어간 홈
+      const cell = Math.round(TILE_SIZE / PX), gap = Math.round(GAP / PX);
+      for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+        const x = F + gap + c * (cell + gap), y = F + gap + r * (cell + gap);
+        p.shape(x, y, cell, cell, 3, darken(COLORS.felt, 0.45));
+        p.shape(x, y + 2, cell, cell - 2, 3, darken(COLORS.felt, 0.25));
+        p.rect(x + 3, y + cell - 1, cell - 6, 1, lighten(COLORS.felt, 0.25));
       }
-    this.root.add(g);
+    });
+    const img = pimg(this.scene, this.ox - FRAME, this.oy - FRAME, key);
+    this.root.add(img);
     this.root.add(this.tileLayer);
+    if (withBulbs) {
+      const inset = FRAME / 2 + 1;
+      this.marquee = new Marquee(this.scene, this.ox - FRAME + inset, this.oy - FRAME + inset,
+        BOARD_SIZE + FRAME * 2 - inset * 2, BOARD_SIZE + FRAME * 2 - inset * 2, 30, 11);
+    }
   }
 
   // ── 타일 생성/갱신 ──────────────────────────────────────────
@@ -82,7 +100,7 @@ export class BoardRenderer {
     const img = this.scene.add.image(0, 0, tileTexture(this.scene, tile.value, TILE_SIZE));
     const [ox, oy] = tileOrigin(TILE_SIZE);
     img.setOrigin(ox, oy).setScale(1 / TEX_SCALE);
-    const label = this.scene.add.text(0, -2, '', { fontFamily: FONT_NUM, fontSize: '40px' }).setOrigin(0.5);
+    const label = this.scene.add.text(0, -PX, '', { fontFamily: numberFont(tile.value), fontSize: '48px' }).setOrigin(0.5);
     const container = this.scene.add.container(x, y, [img, label]);
     this.tileLayer.add(container);
     const s: TileSprite = { container, img, label, value: 0, row: r, col: c };
@@ -95,22 +113,21 @@ export class BoardRenderer {
     s.value = v;
     s.img.setTexture(tileTexture(this.scene, v, TILE_SIZE));
     s.label.setText(String(v))
+      .setFontFamily(numberFont(v))
       .setFontSize(numberFontSize(v, TILE_SIZE))
       .setColor(numberColor(v))
-      .setStroke(numberStroke(v), v <= 2 || isLegendary(v) ? 7 : 0)
-      .setShadow(0, v >= 3 && !isLegendary(v) ? 3 : 0, 'rgba(0,0,0,0.12)', 0, false, true);
+      .setStroke(numberStroke(v), 6)
+      .setShadow(PX, PX, '#0d0a14', 0, true, true);
 
-    // 전설 타일: 발광 + 반짝임 (WebGL 전용)
+    // 금박: 반짝임 / 홀로: 발광 + 반짝임 (WebGL 전용)
     if (isWebGL(this.scene)) {
       s.img.preFX?.clear();
-      s.label.preFX?.clear();
+      if (isFoil(v)) s.img.preFX!.addShine(0.55, 0.3, 5, false);
       if (isLegendary(v)) {
-        const col = lighten(valueColor(v), 0.2);
-        const glow = s.img.preFX!.addGlow(col, 6, 0, false, 0.1, 12);
-        const tw = this.scene.tweens.add({ targets: glow, outerStrength: 12, duration: 900, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+        const col = lighten(valueColor(v), 0.25);
+        const glow = s.img.preFX!.addGlow(col, 4, 0, false, 0.1, 10);
+        const tw = this.scene.tweens.add({ targets: glow, outerStrength: 9, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
         s.img.once(Phaser.GameObjects.Events.DESTROY, () => tw.remove());
-        s.img.preFX!.addShine(0.6, 0.35, 4, false);
-        s.label.preFX!.addGlow(col, 3, 0, false, 0.1, 8);
       }
     }
   }

@@ -5,6 +5,7 @@ import { GameScene } from './scenes/GameScene';
 import { ScoreRevealScene } from './scenes/ScoreRevealScene';
 import { RankingScene } from './scenes/RankingScene';
 import { VIEW_W, VIEW_H, RENDER_SCALE } from './ui/Theme';
+import { CRTPipeline } from './fx/Shaders';
 
 // 2배 해상도 캔버스에서도 글자가 선명하도록 모든 텍스트를 고해상도로 굽는다
 const origText = Phaser.GameObjects.GameObjectFactory.prototype.text;
@@ -18,15 +19,16 @@ async function loadFonts(): Promise<void> {
   if (!document.fonts) return;
   const timeout = new Promise<void>(r => setTimeout(r, 2500));
   const load = Promise.all([
-    document.fonts.load('40px "Lilita One"'),
-    document.fonts.load('20px "Jua"', '가나다'),
+    document.fonts.load('24px "Galmuri11"', 'THREES 가나다 0123'),
+    document.fonts.load('36px "Galmuri11C"', '0123'),
+    document.fonts.load('24px "GalmuriMono"', '0123 가'),
   ]).then(() => undefined).catch(() => undefined);
   await Promise.race([load, timeout]);
 }
 
 loadFonts().then(() => {
   document.getElementById('boot')?.remove();
-  new Phaser.Game({
+  const game = new Phaser.Game({
     type: Phaser.AUTO,
     width: VIEW_W * RENDER_SCALE,
     height: VIEW_H * RENDER_SCALE,
@@ -35,6 +37,8 @@ loadFonts().then(() => {
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     parent: document.body,
     render: { antialias: true, roundPixels: false },
+    pipeline: { CRTPipeline } as unknown as Phaser.Types.Core.PipelineConfig,
     input: { activePointers: 2 },
   });
+  if (new URLSearchParams(location.search).has('debug')) (window as unknown as Record<string, unknown>).__G = game;
 });

@@ -3,118 +3,125 @@ import { SaveManager } from '../utils/SaveManager';
 import { openNameInput } from '../utils/NameInput';
 import { setupCamera } from '../ui/Camera';
 import { Background } from '../fx/Background';
+import { Marquee } from '../fx/Marquee';
+import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
-import { COLORS, FONT_NUM, FONT_UI, VIEW_W, isLegendary } from '../ui/Theme';
-import { tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, TEX_SCALE } from '../ui/TileTextures';
+import { COLORS, PX, VIEW_W } from '../ui/Theme';
+import { tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont, TEX_SCALE } from '../ui/TileTextures';
+import { panel, txt, BouncyText, chipButton, ticketButton, keyButton } from '../ui/Pixel';
 import { Settings } from '../utils/SettingsManager';
 
 export class MenuScene extends Phaser.Scene {
   private save = new SaveManager();
-  private greetingText!: Phaser.GameObjects.Text;
   private sfx!: Sfx;
+  private fx!: FxDirector;
+  private demoStep = 0;
 
   constructor() { super('MenuScene'); }
 
-  private tile(x: number, y: number, v: number, size: number): Phaser.GameObjects.Container {
+  private card(x: number, y: number, v: number, size = 99): Phaser.GameObjects.Container {
     const img = this.add.image(0, 0, tileTexture(this, v, size));
     const [ox, oy] = tileOrigin(size);
     img.setOrigin(ox, oy).setScale(1 / TEX_SCALE);
-    const t = this.add.text(0, -1, String(v), {
-      fontFamily: FONT_NUM, fontSize: `${numberFontSize(v, size)}px`, color: numberColor(v),
-      stroke: numberStroke(v), strokeThickness: v <= 2 || isLegendary(v) ? 5 : 0,
+    const t = txt(this, 0, -PX, String(v), {
+      font: numberFont(v), size: numberFontSize(v, size), color: numberColor(v), stroke: numberStroke(v), sw: 6,
     }).setOrigin(0.5);
-    return this.add.container(x, y, [img, t]);
+    return this.add.container(x, y, [img, t]).setDepth(15);
   }
 
   create(): void {
     setupCamera(this);
-    new Background(this);
+    new Background(this, 'menu');
     this.sfx = new Sfx(this);
+    this.fx = new FxDirector(this, this.sfx, { left: 0, top: 0, size: VIEW_W, cellX: c => c, cellY: r => r });
     const cx = VIEW_W / 2;
 
-    // ── 상단 바 ──
-    this.greetingText = this.add.text(20, 26, `${this.save.loadName()}님 환영합니다!`, {
-      fontFamily: FONT_UI, fontSize: '17px', color: COLORS.textDim,
-    });
-    const nameBtn = this.add.text(VIEW_W - 20, 22, '이름 바꾸기', {
-      fontFamily: FONT_UI, fontSize: '15px', color: COLORS.text, backgroundColor: '#241a45', padding: { x: 12, y: 7 },
-    }).setOrigin(1, 0).setInteractive({ useHandCursor: true });
-    nameBtn.on('pointerdown', () => {
-      this.sfx.play('click', { volume: 0.5 });
+    // ── 상단: 이름표 + 이름 바꾸기 ──
+    panel(this, 15, 12, 270, 42, 'nameplate', { fill: COLORS.panel, r: 2, lip: 2, trim: COLORS.brassLo }).setDepth(10);
+    const name = txt(this, 30, 32, `♠ ${this.save.loadName()}`, { size: 12, color: COLORS.text }).setOrigin(0, 0.5).setDepth(11);
+    keyButton(this, VIEW_W - 66, 32, 42, '이름 변경', () => {
       this.input.enabled = false;
       openNameInput(this.save.loadName(),
-        n => { this.input.enabled = true; this.save.saveName(n); this.greetingText.setText(`${n}님 환영합니다!`); },
+        n => { this.input.enabled = true; this.save.saveName(n); name.setText(`♠ ${n}`); },
         () => { this.input.enabled = true; });
+    }, { w: 108, size: 12, sfx: () => this.sfx.play('click', { volume: 0.5 }) }).c.setDepth(20);
+
+    // ── 간판: 붉은 판 + 황동 테 + 전구 ──
+    const sx = 30, sy = 72, sw = 480, sh = 174;
+    panel(this, sx, sy, sw, sh, 'sign', { fill: COLORS.red, trim: COLORS.brass, rivets: COLORS.brass, lip: 4, r: 4 }).setDepth(10);
+    new Marquee(this, sx + 12, sy + 12, sw - 24, sh - 30, 30, 12, { mode: 'chase' });
+    const title = new BouncyText(this, cx, sy + 72, 'THREES', {
+      size: 60, stroke: '#0d0a14', sw: 10, colors: ['#fff8ec', '#ffc93c', '#fff8ec', '#ffc93c', '#fff8ec', '#ffc93c'],
+    });
+    title.setDepth(14); title.amp = 5; title.rot = 4;
+    const sub = txt(this, cx, sy + 126, '♦ PIXEL CASINO EDITION ♦', { size: 12, color: COLORS.goldHex }).setOrigin(0.5).setDepth(14);
+    this.tweens.add({ targets: sub, scale: 1.06, duration: 500, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    title.setScale(0.2);
+    this.tweens.add({ targets: title, scale: 1, duration: 500, ease: 'Back.Out', onStart: () => this.sfx.coins(6) });
+
+    // ── 합체 시연: 1 + 2 → 3, 3 + 3 → 6 … 반복 ──
+    this.demoLoop(cx, 330);
+
+    // ── 규칙 카드 (펠트) ──
+    const ry = 404;
+    panel(this, 30, ry, 480, 138, 'rules', { fill: COLORS.felt, trim: COLORS.brass, lip: 3 }).setDepth(10);
+    txt(this, cx, ry + 21, 'HOW TO PLAY', { size: 12, color: COLORS.goldHex }).setOrigin(0.5).setDepth(11);
+    const lines: [string, string][] = [
+      ['♠', '밀면 모든 카드가 딱 한 칸만 움직여요'],
+      ['♥', '1+2=3, 그다음은 같은 수(3 이상)끼리 합체'],
+      ['♦', '새 카드는 밀린 줄의 반대편에서 등장해요'],
+    ];
+    lines.forEach(([s, l], i) => {
+      txt(this, 57, ry + 54 + i * 25, s, { size: 12, color: i === 1 ? COLORS.redHex : '#fff8ec' }).setOrigin(0.5).setDepth(11);
+      txt(this, 72, ry + 54 + i * 25, l, { size: 12, color: '#fff8ec' }).setOrigin(0, 0.5).setDepth(11);
     });
 
-    // ── 타이틀: 타일 1·2·3이 통통 튀며 등장 ──
-    const ty = 150;
-    [1, 2, 3].forEach((v, i) => {
-      const t = this.tile(cx - 92 + i * 92, ty - 40, v, 78).setScale(0).setAngle(-15 + i * 15);
-      this.tweens.add({ targets: t, scale: 1, angle: (i - 1) * 6, delay: 120 + i * 110, duration: 420, ease: 'Back.Out',
-        onStart: () => this.sfx.merge(i * 2, 0.5) });
-      this.tweens.add({ targets: t, y: ty - 48, duration: 900 + i * 120, delay: 600, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
-    });
-    const title = this.add.text(cx, ty + 52, 'THREES!', {
-      fontFamily: FONT_NUM, fontSize: '68px', color: '#ffffff', stroke: '#ff5e8a', strokeThickness: 12,
-    }).setOrigin(0.5).setShadow(0, 6, '#0b0718', 0, true, true).setScale(0.3).setAlpha(0);
-    this.tweens.add({ targets: title, scale: 1, alpha: 1, delay: 450, duration: 380, ease: 'Back.Out' });
-
-    // ── 규칙 카드 ──
-    const ry = 300, rw = 420, rh = 196;
-    const g = this.add.graphics();
-    g.fillStyle(COLORS.panelEdge, 1); g.fillRoundedRect(cx - rw / 2, ry + 4, rw, rh, 20);
-    g.fillStyle(COLORS.panel, 1); g.fillRoundedRect(cx - rw / 2, ry, rw, rh, 20);
-    this.add.text(cx, ry + 22, '규칙', { fontFamily: FONT_UI, fontSize: '16px', color: COLORS.textDim }).setOrigin(0.5);
-
-    const row = (y: number, a: number, b: number, r: number) => {
-      [a, '+', b, '=', r].forEach((it, i) => {
-        const x = cx - 182 + i * 34;
-        if (typeof it === 'number') this.tile(x, y, it, 32);
-        else this.add.text(x, y - 2, it, { fontFamily: FONT_NUM, fontSize: '20px', color: COLORS.textDim }).setOrigin(0.5);
-      });
-    };
-    row(ry + 64, 1, 2, 3);
-    row(ry + 112, 3, 3, 6);
-    const tip = (y: number, s: string) => this.add.text(cx - 2, y, s, {
-      fontFamily: FONT_UI, fontSize: '15px', color: COLORS.text, lineSpacing: 4,
-    }).setOrigin(0, 0.5);
-    tip(ry + 56, '밀면 모든 타일이\n딱 한 칸만 움직여요');
-    tip(ry + 112, '같은 수(3 이상)끼리\n또는 1과 2가 합쳐져요');
-    this.add.text(cx, ry + 164, '새 타일은 밀린 줄의 반대편에서 등장 · 위의 NEXT를 보고 계획하세요', {
-      fontFamily: FONT_UI, fontSize: '13px', color: COLORS.textDim, wordWrap: { width: rw - 30 }, align: 'center',
-    }).setOrigin(0.5);
-
-    // ── 버튼 ──
-    const by = 580;
-    this.bigButton(cx - 60, by, 104, COLORS.accent, 0xd13358, '▶', () => this.scene.start('GameScene'));
-    this.bigButton(cx + 64, by, 80, COLORS.panelEdge, COLORS.panel, '🏆', () => this.scene.start('RankingScene'));
+    // ── 버튼: 칩(PLAY) + 티켓(RANKING) ──
+    const by = 609;
+    const play = chipButton(this, 168, by, 21, COLORS.red, 'PLAY', () => this.scene.start('GameScene'), {
+      size: 24, sfx: () => { this.sfx.play('click', { volume: 0.6 }); this.sfx.coins(3); },
+    }).setDepth(20);
+    this.tweens.add({ targets: play, y: by - 6, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
+    ticketButton(this, 381, by - 3, 216, 84, COLORS.brass, 'RANKING', () => this.scene.start('RankingScene'), {
+      size: 24, sfx: () => this.sfx.play('click', { volume: 0.6 }),
+    }).setDepth(20).setAngle(-4);
 
     const best = this.save.loadHighScore();
     const bestTile = Settings.bestTile;
-    this.add.text(cx, 664, best > 0 ? `최고 점수 ${best}${bestTile ? `  ·  최고 타일 ${bestTile}` : ''}` : '첫 판을 시작해 보세요!', {
-      fontFamily: FONT_UI, fontSize: '16px', color: COLORS.goldHex,
-    }).setOrigin(0.5);
+    txt(this, cx, 697, best > 0 ? `BEST ${best}${bestTile ? `  ·  최고 카드 ${bestTile}` : ''}` : '첫 판을 시작해 보세요!', {
+      size: 12, color: COLORS.goldHex,
+    }).setOrigin(0.5).setDepth(11);
+
+    // 가끔 동전 비
+    this.time.addEvent({ delay: 4200, loop: true, callback: () => { this.fx.coinRain(14); this.sfx.coins(5); } });
+    this.time.delayedCall(700, () => this.fx.coinRain(20));
 
     this.input.keyboard?.on('keydown-ENTER', () => this.scene.start('GameScene'));
     this.input.keyboard?.on('keydown-SPACE', () => this.scene.start('GameScene'));
   }
 
-  private bigButton(x: number, y: number, size: number, face: number, lip: number, icon: string, onTap: () => void): void {
-    const c = this.add.container(x, y);
-    const g = this.add.graphics();
-    g.fillStyle(lip, 1); g.fillRoundedRect(-size / 2, -size / 2 + 7, size, size, 24);
-    g.fillStyle(face, 1); g.fillRoundedRect(-size / 2, -size / 2, size, size, 24);
-    g.fillStyle(0xffffff, 0.18); g.fillRoundedRect(-size / 2 + 8, -size / 2 + 6, size - 16, size * 0.3, 14);
-    const t = this.add.text(0, -2, icon, { fontFamily: FONT_UI, fontSize: `${Math.round(size * 0.42)}px`, color: '#ffffff' }).setOrigin(0.5);
-    c.add([g, t]);
-    c.setSize(size, size).setInteractive({ useHandCursor: true });
-    c.on('pointerover', () => this.tweens.add({ targets: c, scale: 1.06, duration: 120 }));
-    c.on('pointerout', () => this.tweens.add({ targets: c, scale: 1, duration: 120 }));
-    c.on('pointerdown', () => {
-      c.disableInteractive();
-      this.sfx.play('click', { volume: 0.6 });
-      this.tweens.add({ targets: c, scale: 0.88, duration: 70, yoyo: true, ease: 'Quad.Out', onComplete: onTap });
+  private demoLoop(cx: number, cy: number): void {
+    const pairs: [number, number, number][] = [[1, 2, 3], [3, 3, 6], [24, 24, 48]];
+    const [a, b, r] = pairs[this.demoStep % pairs.length];
+    this.demoStep++;
+    const L = this.card(cx - 126, cy, a).setAngle(-10).setAlpha(0);
+    const R = this.card(cx + 126, cy, b).setAngle(10).setAlpha(0);
+    const plus = txt(this, cx, cy - 3, '+', { size: 36, color: COLORS.goldHex, stroke: '#0d0a14', sw: 6 }).setOrigin(0.5).setDepth(15).setAlpha(0);
+    this.tweens.add({ targets: [L, R, plus], alpha: 1, duration: 200 });
+    this.tweens.add({ targets: L, x: cx - 4, angle: 0, delay: 650, duration: 220, ease: 'Back.In' });
+    this.tweens.add({
+      targets: R, x: cx + 4, angle: 0, delay: 650, duration: 220, ease: 'Back.In',
+      onStart: () => plus.destroy(),
+      onComplete: () => {
+        L.destroy(); R.destroy();
+        const res = this.card(cx, cy, r).setScale(1.3);
+        this.tweens.add({ targets: res, scale: 1, duration: 260, ease: 'Back.Out' });
+        this.fx.merge({ x: cx, y: cy, value: r, row: 0, col: 0, chain: this.demoStep % 6, firstTime: false, target: res }, 0);
+        this.tweens.add({
+          targets: res, y: cy - 8, alpha: 0, delay: 1100, duration: 260,
+          onComplete: () => { res.destroy(); this.demoLoop(cx, cy); },
+        });
+      },
     });
   }
 }

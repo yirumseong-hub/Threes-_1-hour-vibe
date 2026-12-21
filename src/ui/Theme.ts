@@ -1,45 +1,57 @@
-// 공통 테마: 색, 폰트, 티어 정의. 모든 장면이 이 값을 공유한다.
+// 공통 테마: "CRT 픽셀 카지노". 색, 폰트, 티어. 모든 장면이 공유한다.
 
-export const FONT_NUM = "'Lilita One', 'Jua', 'Arial Black', sans-serif";
-export const FONT_UI = "'Jua', 'Lilita One', 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+/** Galmuri는 12px 격자 폰트: 12의 배수 크기에서 가장 선명하다 */
+export const FONT_UI = "'Galmuri11', 'Apple SD Gothic Neo', 'Malgun Gothic', monospace";
+export const FONT_NUM = FONT_UI;
+export const FONT_CONDENSED = "'Galmuri11C', 'Galmuri11', monospace";
+export const FONT_MONO = "'GalmuriMono', 'Galmuri11', monospace";
 
 /** 기본 해상도 (논리 좌표). 실제 캔버스는 RENDER_SCALE 배 */
 export const VIEW_W = 540;
 export const VIEW_H = 720;
 export const RENDER_SCALE = 2;
+/** 픽셀 아트 1칸 = 논리 3px */
+export const PX = 3;
 
 export const COLORS = {
-  bgTop: 0x1a1033,
-  bgBottom: 0x0b0718,
-  panel: 0x241a45,
-  panelEdge: 0x3a2d68,
-  cell: 0x1a1236,
-  cellEdge: 0x2c2152,
-  text: '#f4efff',
-  textDim: '#9d8fcf',
-  accent: 0xff5e8a,
-  accentHex: '#ff5e8a',
-  gold: 0xffd166,
-  goldHex: '#ffd166',
-  cyan: 0x4cc9f0,
+  ink: 0x0d0a14,          // 외곽선
+  panel: 0x231b35,
+  panelHi: 0x3d3160,
+  panelLo: 0x171126,
+  felt: 0x0f3b3a,         // 카지노 펠트
+  feltHi: 0x1b5a55,
+  brass: 0xffc93c,        // 황동 장식
+  brassLo: 0xc98a12,
+  red: 0xe8344e,
+  redLo: 0xa3162f,
+  teal: 0x1fb7a6,
+  blue: 0x3a8dff,
+  cream: 0xfff3d6,
+  text: '#fff8ec',
+  textDim: '#b9a9d8',
+  goldHex: '#ffc93c',
+  redHex: '#ff5a6e',
+  tealHex: '#3fe0c9',
+  accent: 0xe8344e,
+  accentHex: '#ff5a6e',
+  gold: 0xffc93c,
 };
 
-/** 1, 2는 원작처럼 색 타일. 3 이상은 크림 타일 + 값별 숫자색, 384부터 '전설' 스킨 */
-export const ONE = { face: 0x4cb8ff, lip: 0x2a7fd4, text: '#ffffff' };
-export const TWO = { face: 0xff5c7a, lip: 0xd13358, text: '#ffffff' };
+export const ONE = { face: 0x3a8dff, lip: 0x1f4fb3, text: '#ffffff' };
+export const TWO = { face: 0xff4d6d, lip: 0xb21e45, text: '#ffffff' };
 
 const VALUE_COLOR: Record<number, number> = {
-  3: 0xff6b57,
+  3: 0xff5a3c,
   6: 0xff9f1c,
-  12: 0xf5c400,
-  24: 0x7ccf2e,
-  48: 0x1fbf8f,
-  96: 0x2fa8e8,
-  192: 0x5b6cff,
-  384: 0x9b5cff,
-  768: 0xe04cd8,
-  1536: 0xffb703,
-  3072: 0xff4d6d,
+  12: 0xe6b800,
+  24: 0x6fcf2c,
+  48: 0x14c49a,
+  96: 0x1fa3ff,
+  192: 0x6b5cff,
+  384: 0xb04cff,
+  768: 0xff3fb4,
+  1536: 0xffb000,
+  3072: 0xff3355,
   6144: 0x00e5ff,
   12288: 0xffffff,
 };
@@ -56,27 +68,27 @@ export function hex(c: number): string {
 
 export type Tier = 0 | 1 | 2 | 3 | 4 | 5;
 /**
- * 연출 티어 (밸런스 시뮬 기준)
- *  T0: 3          모든 판
- *  T1: 6–12
- *  T2: 24–48
- *  T3: 96–192     캐주얼 플레이어가 주로 끝나는 구간
- *  T4: 192–384    뇌절 입문 (캐주얼 3명 중 1명 도달)
- *  T5: 768+       풀 뇌절 (숙련자 절반 도달)
+ * 연출 티어 (밸런스 시뮬: 캐주얼도 86%가 96에 도달)
+ *  T0: 3     T1: 6     T2: 12     T3: 24
+ *  T4: 48–96   뇌절 입문 (거의 모든 판에서 본다)
+ *  T5: 192+    풀 뇌절 (캐주얼 3명 중 1명)
  */
 export function tierOf(v: number): Tier {
-  if (v >= 768) return 5;
-  if (v >= 192) return 4;
-  if (v >= 48) return 3;
+  if (v >= 192) return 5;
+  if (v >= 48) return 4;
+  if (v >= 24) return 3;
   if (v >= 12) return 2;
   if (v >= 6) return 1;
   return 0;
 }
 
+/** 금박 테두리 카드 */
+export function isFoil(v: number): boolean { return v >= 48; }
+/** 홀로그램(어두운 바탕 + 무지개 발광) 카드 */
 export function isLegendary(v: number): boolean { return v >= 192; }
 
 /** 다음 연출 단계가 열리는 타일 값 */
-export const TIER_GATES = [6, 12, 48, 192, 768];
+export const TIER_GATES = [6, 12, 24, 48, 192];
 
 export function lighten(c: number, f: number): number {
   const r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
@@ -87,4 +99,8 @@ export function darken(c: number, f: number): number {
   const r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
   const D = (x: number) => Math.max(0, Math.round(x * (1 - f)));
   return (D(r) << 16) | (D(g) << 8) | D(b);
+}
+export function hsv(h: number, s = 1, v = 1): number {
+  const f = (n: number) => { const k = (n + h * 6) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+  return (Math.round(f(5) * 255) << 16) | (Math.round(f(3) * 255) << 8) | Math.round(f(1) * 255);
 }

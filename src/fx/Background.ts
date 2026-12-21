@@ -1,64 +1,89 @@
 import Phaser from 'phaser';
-import { COLORS, VIEW_W, VIEW_H } from '../ui/Theme';
+import { VIEW_W, VIEW_H, COLORS, lighten } from '../ui/Theme';
+import { swirlShader, vec3, Vec3 } from './Shaders';
+import { Settings } from '../utils/SettingsManager';
 
-/** 움직이는 배경: 세로 그라데이션 + 천천히 떠다니는 빛 덩어리 + 비네트. 큰 합체 때 색이 번진다. */
+export interface BgPalette { c1: number; c2: number; c3: number; spin: number; twinkle: number }
+
+export const PALETTES: Record<string, BgPalette> = {
+  menu: { c1: 0xc2104f, c2: 0x2a2fb8, c3: 0x14081f, spin: 1.1, twinkle: 1 },
+  game: { c1: 0x6e0f2c, c2: 0x0d4c55, c3: 0x0c0713, spin: 0.55, twinkle: 0.35 },
+  rank: { c1: 0x0e5a39, c2: 0x8a5a0c, c3: 0x07110b, spin: 0.7, twinkle: 0.8 },
+  over: { c1: 0x3a0d5e, c2: 0x7a0f2e, c3: 0x0a0612, spin: 0.5, twinkle: 0.5 },
+};
+
+const isWebGL = (s: Phaser.Scene) => s.game.renderer.type === Phaser.WEBGL;
+
+/**
+ * 배경: WebGL이면 소용돌이 셰이더, 아니면 그라데이션.
+ * 위에 픽셀 별이 반짝반짝 (카지노 조명). 큰 합체 때 색이 번지고 회전이 빨라진다.
+ */
 export class Background {
   private scene: Phaser.Scene;
-  private blobs: Phaser.GameObjects.Image[] = [];
-  private pulseRect: Phaser.GameObjects.Rectangle;
-  private baseTints = [0x5b3cc4, 0xff5e8a, 0x2fa8e8, 0x9b5cff];
+  private shader?: Phaser.GameObjects.Shader;
+  private pal: BgPalette;
+  private cur: { c1: Vec3; c2: Vec3; c3: Vec3; spin: number };
+  private target: { c1: Vec3; c2: Vec3; c3: Vec3; spin: number };
+  private twinkleTimer = 0;
 
-  constructor(scene: Phaser.Scene, animated = true) {
+  constructor(scene: Phaser.Scene, palette: keyof typeof PALETTES = 'game') {
     this.scene = scene;
-    const key = 'bg-grad';
-    if (!scene.textures.exists(key)) {
-      const tex = scene.textures.createCanvas(key, 4, 256)!;
-      const ctx = tex.getContext();
-      const g = ctx.createLinearGradient(0, 0, 0, 256);
-      g.addColorStop(0, '#' + COLORS.bgTop.toString(16).padStart(6, '0'));
-      g.addColorStop(1, '#' + COLORS.bgBottom.toString(16).padStart(6, '0'));
-      ctx.fillStyle = g; ctx.fillRect(0, 0, 4, 256);
-      tex.refresh();
+    this.pal = PALETTES[palette];
+    const low = Settings.fxLevel === 'low';
+    this.cur = { c1: vec3(this.pal.c1), c2: vec3(this.pal.c2), c3: vec3(this.pal.c3), spin: this.pal.spin * (low ? 0.4 : 1) };
+    this.target = { ...this.cur };
+
+    if (isWebGL(scene)) {
+      this.shader = scene.add.shader(swirlShader(this.pal.c1, this.pal.c2, this.pal.c3), VIEW_W / 2, VIEW_H / 2, VIEW_W * 1.2, VIEW_H * 1.2).setDepth(-20);
+    } else {
+      const g = scene.add.graphics().setDepth(-20);
+      g.fillGradientStyle(this.pal.c1, this.pal.c1, this.pal.c3, this.pal.c3, 1);
+      g.fillRect(-60, -60, VIEW_W + 120, VIEW_H + 120);
     }
-    scene.add.image(VIEW_W / 2, VIEW_H / 2, key).setDisplaySize(VIEW_W * 1.4, VIEW_H * 1.4).setDepth(-20);
-
-    const spots = [[0.15, 0.2], [0.85, 0.35], [0.3, 0.85], [0.8, 0.9]];
-    spots.forEach(([fx, fy], i) => {
-      const b = scene.add.image(VIEW_W * fx, VIEW_H * fy, 'fx-light_01')
-        .setTint(this.baseTints[i]).setBlendMode('ADD').setAlpha(0.22).setScale(2.4).setDepth(-19);
-      this.blobs.push(b);
-      if (animated) {
-        scene.tweens.add({
-          targets: b, x: b.x + Phaser.Math.Between(-60, 60), y: b.y + Phaser.Math.Between(-50, 50),
-          scale: 2.4 + Math.random() * 0.8, duration: 5000 + i * 1300, yoyo: true, repeat: -1, ease: 'Sine.InOut',
-        });
-      }
-    });
-
-    // 비네트
-    const vk = 'bg-vignette';
-    if (!scene.textures.exists(vk)) {
-      const t = scene.textures.createCanvas(vk, 256, 256)!;
-      const c = t.getContext();
-      const rg = c.createRadialGradient(128, 128, 60, 128, 128, 180);
-      rg.addColorStop(0, 'rgba(0,0,0,0)'); rg.addColorStop(1, 'rgba(0,0,0,0.55)');
-      c.fillStyle = rg; c.fillRect(0, 0, 256, 256); t.refresh();
-    }
-    scene.add.image(VIEW_W / 2, VIEW_H / 2, vk).setDisplaySize(VIEW_W * 1.5, VIEW_H * 1.5).setDepth(-15);
-
-    this.pulseRect = scene.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W * 1.5, VIEW_H * 1.5, 0xffffff, 0)
-      .setBlendMode('ADD').setDepth(-14);
+    scene.events.on(Phaser.Scenes.Events.UPDATE, this.tick, this);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => scene.events.off(Phaser.Scenes.Events.UPDATE, this.tick, this));
   }
 
-  /** 큰 합체: 배경 전체가 그 색으로 물들었다가 빠진다 */
-  pulse(color: number, strength = 1): void {
-    this.scene.tweens.killTweensOf(this.pulseRect);
-    this.pulseRect.setFillStyle(color, 0.22 * strength);
-    this.scene.tweens.add({ targets: this.pulseRect, fillAlpha: 0, duration: 900, ease: 'Quad.Out' });
-    for (const b of this.blobs) {
-      b.setTint(color);
-      this.scene.tweens.add({ targets: b, alpha: 0.4, duration: 120, yoyo: true, hold: 300, onComplete: () => b.setAlpha(0.22) });
+  private mix(a: Vec3, b: Vec3, k: number): Vec3 {
+    return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k, z: a.z + (b.z - a.z) * k };
+  }
+
+  private tick(_t: number, dt: number): void {
+    const k = 1 - Math.pow(0.02, dt / 1000);
+    this.cur.c1 = this.mix(this.cur.c1, this.target.c1, k);
+    this.cur.c2 = this.mix(this.cur.c2, this.target.c2, k);
+    this.cur.c3 = this.mix(this.cur.c3, this.target.c3, k);
+    this.cur.spin += (this.target.spin - this.cur.spin) * k;
+    if (this.shader) {
+      this.shader.setUniform('uC1.value', this.cur.c1);
+      this.shader.setUniform('uC2.value', this.cur.c2);
+      this.shader.setUniform('uC3.value', this.cur.c3);
+      this.shader.setUniform('uSpin.value', this.cur.spin);
     }
-    this.scene.time.delayedCall(1400, () => this.blobs.forEach((b, i) => b.setTint(this.baseTints[i])));
+    // 반짝이: 화면 아무 데나 픽셀 별이 피었다 진다
+    const rate = this.pal.twinkle * (Settings.fxLevel === 'low' ? 0.3 : 1);
+    this.twinkleTimer -= dt;
+    if (rate > 0 && this.twinkleTimer <= 0) {
+      this.twinkleTimer = 140 / rate + (Math.random() * 160) / rate;
+      this.twinkle();
+    }
+  }
+
+  private twinkle(): void {
+    const x = Math.random() * VIEW_W, y = Math.random() * VIEW_H;
+    const s = this.scene.add.image(x, y, Math.random() < 0.7 ? 'px-star' : 'px-spark')
+      .setScale(0).setDepth(-10).setTint([0xffffff, COLORS.brass, 0xff8fb0, 0x8fe6ff][Math.floor(Math.random() * 4)]);
+    const peak = 3 * (1 + Math.floor(Math.random() * 2));
+    this.scene.tweens.add({ targets: s, scale: peak, duration: 260, yoyo: true, hold: 200, ease: 'Stepped', easeParams: [3], onComplete: () => s.destroy() });
+  }
+
+  /** 큰 합체: 배경이 그 색으로 물들고 소용돌이가 빨라졌다가 돌아온다 */
+  pulse(color: number, strength = 1): void {
+    const base = this.pal;
+    this.target = { c1: vec3(color), c2: vec3(lighten(color, 0.35)), c3: vec3(base.c3), spin: base.spin * (2 + 3 * strength) };
+    this.cur.spin = this.target.spin;
+    this.scene.time.delayedCall(900 + 600 * strength, () => {
+      this.target = { c1: vec3(base.c1), c2: vec3(base.c2), c3: vec3(base.c3), spin: base.spin };
+    });
   }
 }

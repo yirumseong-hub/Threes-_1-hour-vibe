@@ -1,11 +1,16 @@
 import Phaser from 'phaser';
-import { ONE, TWO, valueColor, isLegendary, darken, lighten } from './Theme';
+import { ONE, TWO, COLORS, PX, FONT_UI, FONT_CONDENSED, valueColor, isLegendary, isFoil, darken, lighten, hex } from './Theme';
+import { pixTex, drawSuit, Painter } from './Pixel';
 
-export const TEX_SCALE = 2;          // 텍스처는 2배 해상도로 굽는다
-export const LIP = 8;                // 타일 아래 두께감 (논리 px)
+/** 카드 텍스처는 아트픽셀로 굽고 PX배 확대해서 쓴다 */
+export const TEX_SCALE = 1 / PX;   // 이미지에 곱할 값의 역수 (setScale(1/TEX_SCALE) = PX)
+export const LIP = 3;              // 카드 두께 (아트픽셀)
 
-export const CREAM = 0xfffaf0;
-export const CREAM_LIP = 0xd8c8b4;
+export const CREAM = COLORS.cream;
+export const CREAM_LIP = 0xd9b98a;
+
+const SUIT_OF: Record<number, number> = {};
+[3, 6, 12, 24, 48, 96, 192, 384, 768, 1536, 3072, 6144, 12288].forEach((v, i) => { SUIT_OF[v] = i % 4; });
 
 export function faceColor(v: number): number {
   if (v === 1) return ONE.face;
@@ -16,85 +21,81 @@ export function faceColor(v: number): number {
 export function lipColor(v: number): number {
   if (v === 1) return ONE.lip;
   if (v === 2) return TWO.lip;
-  if (isLegendary(v)) return darken(valueColor(v), 0.8);
+  if (isLegendary(v)) return darken(valueColor(v), 0.82);
   return CREAM_LIP;
 }
 export function numberColor(v: number): string {
   if (v <= 2 || isLegendary(v)) return '#ffffff';
-  return '#' + darken(valueColor(v), 0.08).toString(16).padStart(6, '0');
+  return hex(darken(valueColor(v), 0.05));
 }
 export function numberStroke(v: number): string {
-  if (v === 1) return '#1f5fa8';
-  if (v === 2) return '#a8203f';
-  if (isLegendary(v)) return '#' + darken(valueColor(v), 0.5).toString(16).padStart(6, '0');
-  return '#00000000';
+  if (v === 1) return hex(darken(ONE.lip, 0.4));
+  if (v === 2) return hex(darken(TWO.lip, 0.4));
+  return '#0d0a14';
+}
+export function numberFont(v: number): string { return v >= 1000 ? FONT_CONDENSED : FONT_UI; }
+
+/** 값별 카드 텍스처. size는 논리 px (PX 배수) */
+export function tileTexture(scene: Phaser.Scene, v: number, size: number): string {
+  const a = Math.round(size / PX);
+  const key = `card-${v}-${a}`;
+  return pixTex(scene, key, a, a + LIP + 2, p => drawCard(p, v, a));
 }
 
-/** 값별 타일 텍스처 키. 처음 요청 시 굽는다. */
-export function tileTexture(scene: Phaser.Scene, v: number, size: number): string {
-  const key = `tile-${v}-${size}`;
-  if (scene.textures.exists(key)) return key;
+function drawCard(p: Painter, v: number, a: number): void {
+  const r = a >= 20 ? 3 : 2;
+  const face = faceColor(v), lip = lipColor(v), acc = valueColor(v);
+  const H = a + LIP;
+  // 그림자, 외곽선, 두께, 윗면
+  p.shape(1, 2, a - 1, H, r, 0x000000, 0.5);
+  p.shape(0, 0, a, H, r, COLORS.ink);
+  p.shape(1, 1, a - 2, H - 2, r - 1, lip);
+  p.shape(1, 1, a - 2, a - 2, r - 1, face);
+  // 아래쪽 면 음영 + 위쪽 하이라이트
+  p.rect(2, a - 2, a - 4, 1, darken(face, 0.12));
+  p.rect(r, 2, a - r * 2, 1, lighten(face, 0.55));
+  p.rect(2, r, 1, a - r * 2 - 2, lighten(face, 0.3));
 
-  const S = size * TEX_SCALE;
-  const L = LIP * TEX_SCALE * (size / 100);
-  const R = 16 * TEX_SCALE * (size / 100);
-  const pad = 4 * TEX_SCALE;
-  const W = S + pad * 2, H = S + L + pad * 2;
-  const g = scene.make.graphics({ x: 0, y: 0 }, false);
-
-  const face = faceColor(v);
-  const lip = lipColor(v);
-  const accent = valueColor(v);
-
-  // 바닥 그림자
-  g.fillStyle(0x000000, 0.35);
-  g.fillRoundedRect(pad + 2, pad + L + 4, S - 4, S, R);
-  // 두께(립)
-  g.fillStyle(lip, 1);
-  g.fillRoundedRect(pad, pad + L, S, S, R);
-  // 윗면
-  g.fillStyle(face, 1);
-  g.fillRoundedRect(pad, pad, S, S, R);
-
-  if (isLegendary(v)) {
-    // 전설 타일: 진한 바탕 + 발광 테두리 + 내부 그라데이션 띠
-    g.fillStyle(darken(accent, 0.45), 1);
-    g.fillRoundedRect(pad + S * 0.08, pad + S * 0.08, S * 0.84, S * 0.84, R * 0.7);
-    g.fillStyle(lighten(accent, 0.15), 0.22);
-    g.fillRoundedRect(pad + S * 0.08, pad + S * 0.08, S * 0.84, S * 0.38, R * 0.7);
-    g.lineStyle(5 * TEX_SCALE * (size / 100), lighten(accent, 0.25), 1);
-    g.strokeRoundedRect(pad + 2, pad + 2, S - 4, S - 4, R);
-    g.lineStyle(2 * TEX_SCALE * (size / 100), 0xffffff, 0.55);
-    g.strokeRoundedRect(pad + S * 0.08, pad + S * 0.08, S * 0.84, S * 0.84, R * 0.7);
-  } else {
-    // 윗면 하이라이트
-    g.fillStyle(0xffffff, v <= 2 ? 0.18 : 0.55);
-    g.fillRoundedRect(pad + S * 0.06, pad + S * 0.05, S * 0.88, S * 0.34, { tl: R * 0.8, tr: R * 0.8, bl: R * 0.4, br: R * 0.4 });
-    if (v >= 3) {
-      // 값 색 액센트 바
-      g.fillStyle(accent, 1);
-      g.fillRoundedRect(pad + S * 0.3, pad + S * 0.82, S * 0.4, S * 0.07, S * 0.035);
+  const big = a >= 20;
+  if (v === 1 || v === 2) {
+    // 칩 무늬: 모서리 다이아 + 안쪽 점선 테
+    const ink = lighten(face, 0.45);
+    if (big) {
+      for (let x = 5; x < a - 5; x += 3) { p.px(x, 4, ink, 0.7); p.px(x, a - 6, ink, 0.7); }
+      for (let y = 7; y < a - 7; y += 3) { p.px(4, y, ink, 0.7); p.px(a - 5, y, ink, 0.7); }
     }
+    return;
   }
 
-  g.generateTexture(key, W, H);
-  g.destroy();
-  return key;
+  if (isLegendary(v)) {
+    // 홀로: 체커 디더 + 금 테두리 2줄
+    p.dither(3, 3, a - 6, a - 6, lighten(face, 0.18));
+    p.outline(2, 2, a - 4, a - 4, 2, COLORS.brass);
+    p.outline(4, 4, a - 8, a - 8, 1, lighten(acc, 0.3));
+  } else if (isFoil(v)) {
+    // 금박: 금 테두리 + 안쪽 값색 테
+    p.outline(2, 2, a - 4, a - 4, 2, COLORS.brass);
+    p.outline(3, 3, a - 6, a - 6, 1, COLORS.brassLo);
+    p.outline(5, 5, a - 10, a - 10, 1, lighten(acc, 0.55));
+  } else if (big) {
+    // 일반 카드: 값색 얇은 테
+    p.outline(3, 3, a - 6, a - 6, 1, lighten(acc, 0.6));
+  }
+  if (big) {
+    const pip = isLegendary(v) ? COLORS.brass : acc;
+    drawSuit(p, 4, 4, SUIT_OF[v] ?? 0, pip);
+    drawSuit(p, a - 9, a - 9, SUIT_OF[v] ?? 0, pip);
+  }
 }
 
 /** 텍스처 안에서 윗면 중심의 상대 위치 (setOrigin용) */
 export function tileOrigin(size: number): [number, number] {
-  const S = size * TEX_SCALE;
-  const L = LIP * TEX_SCALE * (size / 100);
-  const pad = 4 * TEX_SCALE;
-  const H = S + L + pad * 2;
-  return [0.5, (pad + S / 2) / H];
+  const a = Math.round(size / PX);
+  return [0.5, (a / 2) / (a + LIP + 2)];
 }
 
 export function numberFontSize(v: number, size: number): number {
-  const k = size / 100;
-  if (v >= 10000) return 30 * k;
-  if (v >= 1000) return 38 * k;
-  if (v >= 100) return 46 * k;
-  return 58 * k;
+  const k = size / 99;
+  const s = v >= 10000 ? 24 : v >= 1000 ? 36 : v >= 100 ? 36 : 48;
+  return Math.max(12, Math.round((s * k) / 12) * 12);
 }

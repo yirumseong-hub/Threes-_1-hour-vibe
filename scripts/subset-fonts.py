@@ -1,28 +1,28 @@
-# 한글 폰트(Jua) 서브셋: KS X 1001 상용 한글 2350자 + 게임 내 문자열 + 기본 라틴
-# 사용: python3 scripts/subset-fonts.py <jua-korean.woff2> <jua-latin.woff2>
-import sys, glob, re, io
+# 폰트 서브셋: 상용 한글 2350자(KS X 1001) + 게임 소스의 모든 문자 + 기본 라틴/기호
+# 사용: python3 scripts/subset-fonts.py <원본 폴더>   (Galmuri: https://github.com/quiple/galmuri, OFL)
+import sys, glob, re
 from fontTools import subset
 from fontTools.ttLib import TTFont
-from fontTools.merge import Merger
 
-chars = set()
+src = sys.argv[1]
+ks = set()
 for hi in range(0xB0, 0xC9):
     for lo in range(0xA1, 0xFF):
-        try: chars.add(bytes([hi, lo]).decode('euc-kr'))
+        try: ks.add(bytes([hi, lo]).decode('euc-kr'))
         except UnicodeDecodeError: pass
+used = set()
 for f in glob.glob('src/**/*.ts', recursive=True):
-    chars |= set(re.findall(r'[\uac00-\ud7a3\u3131-\u318e]', open(f, encoding='utf-8').read()))
-chars |= set(chr(c) for c in range(0x20, 0x7f))
-chars |= set('·×…←→♪✕!?')
-text = ''.join(sorted(chars))
+    used |= set(open(f, encoding='utf-8').read())
+base = set(chr(c) for c in range(0x20, 0x7f)) | set('·×…←→↑↓♪✕♠♥♦♣★☆✦♛■□▶◀●○⌂↻✎─━│┃')
 
-out = []
-for src in sys.argv[1:]:
-    opts = subset.Options(); opts.flavor = None; opts.layout_features = ['*']
-    font = TTFont(src)
-    s = subset.Subsetter(opts); s.populate(text=text); s.subset(font)
-    p = f'/tmp/_sub_{len(out)}.ttf'; font.flavor = None; font.save(p); out.append(p)
-merged = Merger().merge(out)
-merged.flavor = 'woff2'
-merged.save('public/fonts/Jua.woff2')
-print('glyph chars', len(text))
+jobs = [
+    ('Galmuri11-Bold.ttf', 'Galmuri11B.woff2', ks | used | base),
+    ('Galmuri11-Condensed.ttf', 'Galmuri11C.woff2', base | set('0123456789')),
+    ('GalmuriMono11.ttf', 'GalmuriMono.woff2', ks | used | base),
+]
+for inp, out, chars in jobs:
+    font = TTFont(f'{src}/{inp}')
+    opts = subset.Options(); opts.flavor = 'woff2'; opts.layout_features = ['*']
+    s = subset.Subsetter(opts); s.populate(text=''.join(chars)); s.subset(font)
+    font.flavor = 'woff2'; font.save(f'public/fonts/{out}')
+    print(out)

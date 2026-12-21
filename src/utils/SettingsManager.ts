@@ -28,4 +28,4 @@ export const Settings = {
   set bestTile(v: number) { safeSet(BEST_TILE_KEY, String(v)); },
 };
 
-export const FX_LABEL: Record<FxLevel, string> = { low: '연출 약하게', normal: '연출 기본', max: '연출 뇌절' };
+export const FX_LABEL: Record<FxLevel, string> = { low: 'FX · 약하게', normal: 'FX · 기본', max: 'FX · 뇌절' };

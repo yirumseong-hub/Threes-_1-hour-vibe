@@ -10,37 +10,27 @@ export function openNameInput(
   root.id = 'ni-root';
   root.style.cssText = [
     'position:fixed;inset:0;',
-    'background:rgba(0,0,0,0.52);',
+    'background:rgba(5,2,13,0.72);',
     'display:flex;align-items:center;justify-content:center;',
     'z-index:9999;',
   ].join('');
 
   const safe = currentName.replace(/&/g,'&amp;').replace(/"/g,'&quot;');
+  // 픽셀 계단 테두리: box-shadow 여러 겹으로 3px 단위 외곽선을 만든다
+  const px = (c: string, fill: string) =>
+    `box-shadow: 0 -3px 0 0 ${c}, 0 3px 0 0 ${c}, -3px 0 0 0 ${c}, 3px 0 0 0 ${c}, 0 6px 0 0 rgba(0,0,0,.45); background:${fill};`;
   root.innerHTML = `
-    <div style="
-      background:#faf6f0;border-radius:22px;padding:30px 32px;
-      width:min(320px,88vw);text-align:center;
-      font-family:'Nunito','Arial Rounded MT Bold',Arial,sans-serif;
-      box-shadow:0 10px 48px rgba(0,0,0,0.22);
-    ">
-      <p style="font-size:12px;color:#9b8e82;font-weight:800;
-        letter-spacing:2.5px;margin:0 0 18px;text-transform:uppercase;">
-        이름 설정</p>
+    <div style="${px('#0d0a14', '#231b35')} padding:24px 24px 22px; width:min(330px,86vw); text-align:center;
+      font-family:'Galmuri11',monospace; image-rendering:pixelated; outline:3px solid #ffc93c; outline-offset:-9px;">
+      <p style="font-size:12px;color:#ffc93c;margin:6px 0 18px;letter-spacing:2px;">♠ 플레이어 이름 ♠</p>
       <input id="ni-input" type="text" maxlength="12" value="${safe}" style="
-        width:100%;border:2.5px solid #ede0d4;border-radius:12px;
-        padding:12px 16px;font-size:22px;text-align:center;
-        font-family:inherit;font-weight:800;color:#7a6e65;
-        outline:none;background:#fff;box-sizing:border-box;
-      ">
-      <div style="display:flex;gap:10px;margin-top:20px;">
-        <button id="ni-cancel" style="
-          flex:1;padding:13px;border:none;border-radius:12px;
-          background:#ede0d4;color:#9b8e82;font-size:15px;
-          font-weight:800;font-family:inherit;cursor:pointer;">취소</button>
-        <button id="ni-confirm" style="
-          flex:1;padding:13px;border:none;border-radius:12px;
-          background:#f76c5e;color:#fff;font-size:15px;
-          font-weight:800;font-family:inherit;cursor:pointer;">확인</button>
+        width:100%; border:none; ${px('#0d0a14', '#170d06')} padding:12px 10px; font-size:24px; text-align:center;
+        font-family:'GalmuriMono','Galmuri11',monospace; color:#ffcf4a; outline:none; box-sizing:border-box; caret-color:#ff5a6e;">
+      <div style="display:flex;gap:16px;margin-top:22px;">
+        <button id="ni-cancel" style="flex:1;padding:12px 0;border:none;${px('#0d0a14', '#4a3b82')}
+          color:#fff8ec;font-size:12px;font-family:inherit;cursor:pointer;">취소</button>
+        <button id="ni-confirm" style="flex:1;padding:12px 0;border:none;${px('#0d0a14', '#e8344e')}
+          color:#fff8ec;font-size:12px;font-family:inherit;cursor:pointer;">확인</button>
       </div>
     </div>`;
 
@@ -49,7 +39,7 @@ export function openNameInput(
   const inp = document.getElementById('ni-input') as HTMLInputElement;
   inp.focus();
   inp.select();
-  inp.style.borderColor = '#f76c5e';
+  
 
   const confirm = () => {
     const name = inp.value.trim() || '플레이어';

@@ -115,6 +115,33 @@ export class Sfx {
     s.start(t); s.stop(t + dur + 0.1);
   }
 
+  /** 동전 쏟아지는 소리: 높은 사각파 '띵'이 빠르게 여러 번 (슬롯머신 잭팟) */
+  coins(n = 6): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t0 = ctx.currentTime;
+    for (let i = 0; i < n; i++) {
+      const t = t0 + i * 0.055 + Math.random() * 0.02;
+      const f = 1800 + Math.random() * 900;
+      for (const [mul, vol] of [[1, 0.07], [1.5, 0.04]] as const) {
+        const o = ctx.createOscillator(); o.type = 'square';
+        o.frequency.setValueAtTime(f * mul, t);
+        const g = ctx.createGain();
+        g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+        o.connect(g).connect(this.master!); o.start(t); o.stop(t + 0.14);
+      }
+    }
+  }
+
+  /** 짧은 8비트 효과음 (UI 호버 등) */
+  blip(freq = 880, dur = 0.05, vol = 0.05): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.setValueAtTime(freq, t);
+    o.frequency.exponentialRampToValueAtTime(freq * 1.5, t + dur);
+    const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g).connect(this.master!); o.start(t); o.stop(t + dur + 0.02);
+  }
+
   /** 화음 패드: 전설 합체용 (톱니파 + 로우패스 = 신스 코러스 느낌) */
   chord(rootHz: number, semis: number[], dur = 1.4, vol = 0.12): void {
     if (!this.ready()) return;
