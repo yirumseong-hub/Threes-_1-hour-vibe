@@ -3,6 +3,7 @@ export type FxLevel = 'low' | 'normal' | 'max';
 const FX_KEY = 'threes_fx_level';
 const MUTE_KEY = 'threes_muted';
 const BEST_TILE_KEY = 'threes_best_tile';
+const MUSIC_KEY = 'threes_music';
 
 function safeGet(k: string): string | null {
   try { return localStorage.getItem(k); } catch { return null; }
@@ -22,6 +23,9 @@ export const Settings = {
 
   get muted(): boolean { return safeGet(MUTE_KEY) === '1'; },
   set muted(v: boolean) { safeSet(MUTE_KEY, v ? '1' : '0'); },
+
+  get musicOn(): boolean { return safeGet(MUSIC_KEY) !== '0'; },
+  set musicOn(v: boolean) { safeSet(MUSIC_KEY, v ? '1' : '0'); },
 
   /** 지금까지 만든 가장 큰 타일 (첫 도달 의식 판단용) */
   get bestTile(): number { return parseInt(safeGet(BEST_TILE_KEY) ?? '0', 10) || 0; },

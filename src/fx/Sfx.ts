@@ -30,10 +30,60 @@ export class Sfx {
     }
     scene.sound.mute = Settings.muted;
     ButtonSound.hover = () => this.blip(1400, 0.025, 0.025);
+    ButtonSound.ui = kind => {
+      if (kind === 'open') this.notes([72, 79], 0.07, 'square', 0.05);
+      else if (kind === 'confirm') { this.notes([72, 76, 79, 84], 0.06, 'square', 0.05); this.coins(4); }
+      else if (kind === 'error') this.notes([52, 48], 0.09, 'square', 0.06);
+      else this.blip(900 + Math.random() * 300, 0.02, 0.02);
+    };
   }
 
   get muted(): boolean { return this.scene.sound.mute; }
   setMuted(m: boolean): void { this.scene.sound.mute = m; Settings.muted = m; }
+
+  /** 소리 버튼: 전부 켬(♫) → 효과음만(♪) → 전부 끔(✕) */
+  get audioState(): 'all' | 'sfx' | 'off' { return this.muted ? 'off' : Settings.musicOn ? 'all' : 'sfx'; }
+  cycleAudio(): 'all' | 'sfx' | 'off' {
+    const st = this.audioState;
+    if (st === 'all') { Settings.musicOn = false; }
+    else if (st === 'sfx') { this.setMuted(true); }
+    else { this.setMuted(false); Settings.musicOn = true; }
+    return this.audioState;
+  }
+
+  /** 8비트 음표 나열 */
+  notes(midis: number[], step: number, type: OscillatorType = 'square', vol = 0.06, from = 0): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t0 = ctx.currentTime + from;
+    midis.forEach((m, i) => {
+      const t = t0 + i * step;
+      const o = ctx.createOscillator(); o.type = type; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+      const g = ctx.createGain(); g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + step * 1.6);
+      o.connect(g).connect(this.master!); o.start(t); o.stop(t + step * 1.7);
+    });
+  }
+
+  /** 게임 오버: '빠밤빠~' 하강 트롬본 (비브라토) */
+  gameOverJingle(): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t0 = ctx.currentTime + 0.1;
+    [[62, 0.32], [61, 0.32], [60, 0.32], [59, 1.1]].reduce((t, [m, d]) => {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 440 * Math.pow(2, (m - 69) / 12);
+      const v = ctx.createOscillator(); v.frequency.value = d > 1 ? 6 : 0.01;
+      const vg = ctx.createGain(); vg.gain.value = d > 1 ? 18 : 0; v.connect(vg).connect(o.detune);
+      const f = ctx.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = 900;
+      const g = ctx.createGain(); g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.12, t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+      o.connect(f).connect(g).connect(this.master!); o.start(t); v.start(t); o.stop(t + d + 0.05); v.stop(t + d + 0.05);
+      return t + d * 0.92;
+    }, t0);
+  }
+
+  /** 새 기록 / 다음 연출 단계 개방: 상승 아르페지오 */
+  levelUp(big = false): void {
+    this.notes(big ? [72, 76, 79, 84, 88, 91, 96] : [72, 76, 79, 84], big ? 0.06 : 0.07, 'square', 0.05);
+    this.notes(big ? [60, 64, 67, 72] : [60, 67], big ? 0.12 : 0.14, 'triangle', 0.07);
+  }
 
   play(key: SfxKey, opts: { volume?: number; detune?: number; rate?: number } = {}): void {
     if (this.muted) return;

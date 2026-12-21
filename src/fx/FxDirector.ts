@@ -3,6 +3,7 @@ import { Sfx } from './Sfx';
 import { Tier, tierOf, valueColor, lighten, hex, COLORS, PX, VIEW_W, VIEW_H, RENDER_SCALE } from '../ui/Theme';
 import { txt, panelTex, pimg, BouncyText } from '../ui/Pixel';
 import { CRTPipeline } from './Shaders';
+import { Music } from './Music';
 import type { MarqueeMode } from './Marquee';
 import { Settings, FxLevel } from '../utils/SettingsManager';
 
@@ -269,6 +270,9 @@ export class FxDirector {
 
     // T4 (48–96): 뇌절 입문
     this.lock(full ? 1150 : 600);
+    const music = Music.get(this.scene);
+    music?.duck(full ? 900 : 500, 0.4);
+    if (full) music?.tapeWarp(-70, 450);
     const beams = this.L.beams && (tier >= 5 || this.level === 'max');
     if (!beams) this.onBackgroundPulse?.(col, full ? 1 : 0.6);
     this.pillar(x, y, col);
@@ -287,6 +291,8 @@ export class FxDirector {
     // T5 (192+): 히어로 빔 + 갓레이 + 파티클 폭주
     if (!this.L.beams) return;
     this.lock((full ? 1700 : 1000) + Math.max(0, lv) * (full ? 380 : 200));
+    music?.duck(1300 + Math.max(0, lv) * 250, 0.22);
+    music?.tapeWarp(-140 - Math.max(0, lv) * 40, 650 + Math.max(0, lv) * 80);
     this.heroBeams(m, col);
     this.godRays(x, y, col, tier === 5 ? Math.min(2.2, 1.0 + Math.max(0, lv) * 0.3) : 0.6);
     if (tier === 5) {

@@ -5,6 +5,7 @@ import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
+import { Music } from '../fx/Music';
 import { COLORS, FONT_MONO, PX, VIEW_W } from '../ui/Theme';
 import { panel, txt, BouncyText, keyButton, pixTex, pimg, chipTex } from '../ui/Pixel';
 
@@ -38,6 +39,7 @@ export class RankingScene extends Phaser.Scene {
     setupCamera(this);
     new Background(this, 'rank');
     this.sfx = new Sfx(this);
+    Music.get(this)?.setMode('rank');
     this.fx = new FxDirector(this, this.sfx, { left: 0, top: 0, size: VIEW_W, cellX: c => c, cellY: r => r });
     const cx = VIEW_W / 2;
 

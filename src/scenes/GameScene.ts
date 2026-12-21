@@ -9,6 +9,7 @@ import { panel, txt, keyButton, BouncyText, pixTex, pimg } from '../ui/Pixel';
 import { Background } from '../fx/Background';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
+import { Music } from '../fx/Music';
 import { SaveManager } from '../utils/SaveManager';
 import { Settings, FX_LABEL, FxLevel } from '../utils/SettingsManager';
 
@@ -60,6 +61,8 @@ export class GameScene extends Phaser.Scene {
     this.bg = new Background(this, 'game');
     this.sfx = new Sfx(this);
     this.board = new Board();
+    Music.get(this)?.setMode('game');
+    Music.get(this)?.intensityFor(this.board.getMaxTileValue());
     this.runBestTile = this.board.getMaxTileValue();
 
     const bx = (VIEW_W - BOARD_SIZE) / 2;   // 42
@@ -115,10 +118,13 @@ export class GameScene extends Phaser.Scene {
       size: 24, colors: ['#ff5a6e', '#ffc93c', '#3fe0c9'], stroke: '#0d0a14', sw: 6,
     });
     logo.setDepth(20); logo.amp = 2;
-    const mute = keyButton(this, VIEW_W - 33, 30, 42, this.sfx.muted ? '✕' : '♪', () => {
-      this.sfx.setMuted(!this.sfx.muted);
-      mute.t.setText(this.sfx.muted ? '✕' : '♪');
-      if (!this.sfx.muted) this.sfx.play('click', { volume: 0.5 });
+    const ICON = { all: '♫', sfx: '♪', off: '✕' } as const;
+    const mute = keyButton(this, VIEW_W - 33, 30, 42, ICON[this.sfx.audioState], () => {
+      const st = this.sfx.cycleAudio();
+      mute.t.setText(ICON[st]);
+      Music.get(this)?.applyVolume();
+      if (st !== 'off') this.sfx.play('click', { volume: 0.5 });
+      this.fx.floatText(VIEW_W - 70, 70, st === 'all' ? '음악+효과음' : st === 'sfx' ? '효과음만' : '소리 끔', COLORS.text, 12, 16);
     });
     const fx = keyButton(this, VIEW_W - 129, 30, 42, FX_LABEL[Settings.fxLevel], () => {
       const order: FxLevel[] = ['low', 'normal', 'max'];
@@ -178,6 +184,8 @@ export class GameScene extends Phaser.Scene {
         onComplete: () => { this.updateHearts(); this.fx.angel(icon.x, icon.y); } });
     }
     this.sfx.play('blocked', { volume: 0.4, rate: 0.7 });
+    Music.get(this)?.muffle(2600);
+    Music.get(this)?.tapeWarp(-200, 900);
     this.time.delayedCall(450, () => this.fx.lastChance(this.hearts));
     this.fx.shake(6, 300);
     this.time.delayedCall(1100, () => {
@@ -318,7 +326,13 @@ export class GameScene extends Phaser.Scene {
       }
     }
     if (newMax > this.runBestTile) this.runBestTile = newMax;
-    if (merges.length) this.updateMilestone(true);
+    if (merges.length) {
+      const before = TIER_GATES.filter(g => g <= runBefore).length;
+      this.updateMilestone(true);
+      Music.get(this)?.intensityFor(this.board.getMaxTileValue());
+      // 다음 연출 단계 개방: 레벨업 징글
+      if (TIER_GATES.filter(g => g <= this.runBestTile).length > before) this.time.delayedCall(250, () => this.sfx.levelUp(this.runBestTile >= 192));
+    }
 
     this.setScore(this.scoreMgr.boardScore(grid));
 
@@ -368,6 +382,9 @@ export class GameScene extends Phaser.Scene {
     this.buffered = null;
     this.sfx.play('blocked', { volume: 0.5, rate: 0.6 });
     this.sfx.boom(0.6);
+    Music.get(this)?.tapeWarp(-400, 1400);
+    Music.get(this)?.setMode('over');
+    this.sfx.gameOverJingle();
     this.fx.shake(6, 300);
     this.boardRenderer.marquee?.setBase('alt');
     // 카드가 하나씩 기울며 주저앉음

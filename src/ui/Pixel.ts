@@ -236,7 +236,7 @@ export class BouncyText extends Phaser.GameObjects.Container {
 // ── 버튼 ──────────────────────────────────────────────────────
 
 /** 버튼에 마우스를 올렸을 때 나는 소리 (장면이 Sfx를 만들 때 등록) */
-export const ButtonSound: { hover: (() => void) | null } = { hover: null };
+export const ButtonSound: { hover: (() => void) | null; ui: ((kind: 'open' | 'confirm' | 'error' | 'type') => void) | null } = { hover: null, ui: null };
 
 /** 공통 버튼 동작: 호버 흔들림, 누르면 찌그러짐 */
 export function wireButton(scene: Phaser.Scene, c: Phaser.GameObjects.Container, w: number, h: number, onTap: () => void, sfx?: () => void): void {

@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { SaveManager } from './SaveManager';
+import { ButtonSound } from '../ui/Pixel';
 // HTML 오버레이 기반 이름 입력 팝업
 export function openNameInput(
   currentName: string,
@@ -42,12 +43,15 @@ export function openNameInput(
   const inp = document.getElementById('ni-input') as HTMLInputElement;
   inp.focus();
   inp.select();
+  ButtonSound.ui?.('open');
+  inp.addEventListener('input', () => ButtonSound.ui?.('type'));
   
 
   const hint = document.getElementById('ni-hint')!;
   const confirm = () => {
     const name = inp.value.trim();
     if (!name) {
+      ButtonSound.ui?.('error');
       // 이름은 필수: 빈칸이면 입력창이 흔들리고 안내가 빨개진다
       hint.textContent = '이름을 적어야 시작할 수 있어요!';
       hint.style.color = '#ff5a6e';
@@ -56,6 +60,7 @@ export function openNameInput(
       return;
     }
     root.remove();
+    ButtonSound.ui?.('confirm');
     onConfirm(name);
   };
   const cancel = () => { root.remove(); onCancel?.(); };

@@ -9,6 +9,7 @@ import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
+import { Music } from '../fx/Music';
 import { COLORS, FONT_MONO, VIEW_W, VIEW_H, valueColor, lighten, hex } from '../ui/Theme';
 import { panel, txt, BouncyText, chipButton, pixTex, pimg } from '../ui/Pixel';
 
@@ -42,6 +43,7 @@ export class ScoreRevealScene extends Phaser.Scene {
     setupCamera(this);
     new Background(this, 'over');
     this.sfx = new Sfx(this);
+    Music.get(this)?.setMode('over');
     const bx = (VIEW_W - BOARD_SIZE) / 2, by = 213;
     this.fx = new FxDirector(this, this.sfx, { left: bx, top: by, size: BOARD_SIZE, cellX: c => c, cellY: r => r });
 
@@ -121,6 +123,8 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.tweens.add({ targets: title, scale: 1, duration: 300, ease: 'Back.Out' });
     const num = txt(this, cx, cy + 10, '0', { font: FONT_MONO, size: 48, color: '#ffcf4a', stroke: '#0d0a14', sw: 8 }).setOrigin(0.5).setDepth(60);
     this.fx.winUpgrade(0);
+    const music = Music.get(this);
+    music?.setMode('game'); music?.setIntensity(3);
     const roll = { v: 0 };
     const dur = 1400 + reach.length * 700;
     let step = 0;
@@ -138,6 +142,7 @@ export class ScoreRevealScene extends Phaser.Scene {
           title.setDepth(60).setScale(1.8); title.amp = 6 + level * 2; title.rot = 8 + level * 2; title.speed = 2.5 + level * 0.5;
           this.tweens.add({ targets: title, scale: 1, duration: 260, ease: 'Back.Out' });
           this.fx.winUpgrade(level);
+          music?.setIntensity(3 + level);
         }
       },
       onComplete: () => {
@@ -146,6 +151,7 @@ export class ScoreRevealScene extends Phaser.Scene {
         this.sfx.coins(14); this.fx.coinRain(40 + level * 20);
         this.time.delayedCall(1100, () => {
           fountain.remove();
+          music?.setMode('over');
           this.tweens.add({ targets: [veil, num, title], alpha: 0, duration: 300, onComplete: () => { veil.destroy(); num.destroy(); title.destroy(); done(); } });
         });
       },
@@ -170,6 +176,7 @@ export class ScoreRevealScene extends Phaser.Scene {
     const plate = panel(this, -W / 2, -H / 2, W, H, 'result', { fill: isNewBest ? COLORS.red : COLORS.panel, trim: COLORS.brass, rivets: COLORS.brass, lip: 4, r: 4 });
     box.add(plate);
     if (isNewBest) {
+      this.sfx.levelUp(true);
       this.time.delayedCall(330, () => new Marquee(this, cx - W / 2 + 12, cy - H / 2 + 12, W - 24, H - 30, 30, 51, { mode: 'rainbow' }));
       this.fx.coinRain(60); this.sfx.coins(14); this.sfx.play('record', { volume: 0.6 }); this.sfx.play('fanfare', { volume: 0.5 });
       this.fx.celebrate();

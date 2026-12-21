@@ -6,6 +6,7 @@ import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
+import { Music } from '../fx/Music';
 import { COLORS, PX, VIEW_W, tileLabel } from '../ui/Theme';
 import { tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont, TEX_SCALE } from '../ui/TileTextures';
 import { panel, txt, BouncyText, chipButton, ticketButton } from '../ui/Pixel';
@@ -33,6 +34,7 @@ export class MenuScene extends Phaser.Scene {
     setupCamera(this);
     new Background(this, 'menu');
     this.sfx = new Sfx(this);
+    Music.get(this)?.setMode('menu');
     this.fx = new FxDirector(this, this.sfx, { left: 0, top: 0, size: VIEW_W, cellX: c => c, cellY: r => r });
     const cx = VIEW_W / 2;
 

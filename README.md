@@ -51,6 +51,13 @@ npm run sim          # 밸런스 시뮬레이션 (docs/BALANCE.md)
 
 설정 버튼으로 **약하게 / 기본 / 뇌절** 전환 (뇌절은 48부터 히어로 빔). 화면 전체 플래시는 초당 3회 이하·최대 0.2초로 제한, '약하게'에서는 플래시를 끄고 CRT 효과도 약하게. `prefers-reduced-motion` 사용자는 기본값이 '약하게'.
 
+## 사운드
+- **배경음악**: Web Audio로 실시간 연주하는 원곡 (흐느적거리는 카지노 라운지 그루브). Am9–Dm9–G13–Cmaj9–Fmaj7–Dm9–E7(b9) 8마디 루프, 워킹 베이스·스윙 드럼·일렉피아노, 음정이 천천히 출렁이는 워블.
+  - 최고 카드에 따라 악기가 한 겹씩: 하이햇 → 킥·스네어(12) → 컴핑 강화(48) → 리드 아르페지오(192) → 16분 리드 + 패드(768)
+  - 큰 합체 땐 음악이 줄고(덕킹) 테이프처럼 음정이 꺼졌다 돌아옴, 하트를 잃으면 물속처럼 먹먹해짐, 게임 오버면 느리고 어둡게
+- **효과음**: Kenney 샘플 + 합성음 (동전, 번개, 불꽃, 천사 합창, 레벨업 징글, 게임 오버 트롬본, UI 클릭·타자)
+- 소리 버튼: ♫ 전부 → ♪ 효과음만 → ✕ 끔
+
 ## 에셋 출처
 - 파티클: [Kenney Particle Pack](https://kenney.nl/assets/particle-pack) — CC0 (`public/assets/fx`)
 - 효과음: [Kenney Interface Sounds](https://kenney.nl/assets/interface-sounds) — CC0 (`public/assets/sfx`) + Web Audio 합성음
