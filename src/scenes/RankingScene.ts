@@ -1,6 +1,5 @@
 import Phaser from 'phaser';
 import { RankManager } from '../utils/RankManager';
-import { SaveManager } from '../utils/SaveManager';
 import { setupCamera } from '../ui/Camera';
 import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
@@ -53,8 +52,7 @@ export class RankingScene extends Phaser.Scene {
 
     // ── 영수증 ──
     const top = RankManager.getTop(10);
-    const me = new SaveManager().loadName();
-    const lines: { s: string; color?: string; chip?: number; size?: number; me?: boolean }[] = [];
+    const lines: { s: string; color?: string; chip?: number; size?: number }[] = [];
     const now = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     lines.push({ s: '★ THREES CASINO ★', size: 24 });
@@ -74,7 +72,6 @@ export class RankingScene extends Phaser.Scene {
           s: `${rank}  ${name}${dots}${score}`.slice(0, 64),
           color: i === 0 ? '#b8860b' : i < 3 ? INK : INK,
           chip: i < 3 ? chips[i] : undefined,
-          me: e.name === me,
         });
       });
     }
@@ -120,11 +117,6 @@ export class RankingScene extends Phaser.Scene {
       if (/^\d\d /.test(l.s) && l.chip === undefined) t.setX(48);
       paper.add(t);
       if (l.chip !== undefined) paper.add(pimg(this, 27, y, chipTex(this, 4, l.chip, 0xffffff), 0.5, 4.5 / 12));
-      if (l.me) {
-        const mark = txt(this, paperW * PX + 8, y, '◀ 나', { size: 12, color: COLORS.redHex, stroke: '#0d0a14', sw: 4 }).setOrigin(0, 0.5);
-        paper.add(mark);
-        this.tweens.add({ targets: mark, x: mark.x - 6, duration: 300, yoyo: true, repeat: -1 });
-      }
     });
 
     // 프린터 본체 (영수증 위를 덮는다)

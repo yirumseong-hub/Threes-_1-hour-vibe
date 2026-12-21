@@ -86,6 +86,7 @@ export class FxDirector {
     mk('rain', 'px-coin', { speedY: { min: 200, max: 500 }, speedX: { min: -40, max: 40 }, scale: 3, lifespan: 2400, gravityY: 400 });
     mk('bolt', 'fx-spark_02', { speed: { min: 0, max: 40 }, scale: { min: 0.3, max: 0.7 }, lifespan: { min: 120, max: 260 }, rotate: { min: 0, max: 360 }, alpha: { start: 1, end: 0 }, blendMode: 'ADD' });
     mk('smoke', 'fx-smoke_07', { speed: { min: 20, max: 90 }, scale: { start: 0.4, end: 1.2 }, lifespan: { min: 600, max: 1000 }, alpha: { start: 0.25, end: 0 }, rotate: { min: 0, max: 360 } });
+    mk('meteor', 'px-spark', { speedX: { min: 260, max: 420 }, speedY: { min: 520, max: 820 }, scale: { start: 4, end: 1 }, lifespan: 1400, blendMode: 'ADD' });
     mk('confetti', 'px-sq', { speed: { min: 300, max: 1000 }, angle: { min: 200, max: 340 }, scale: { min: 6, max: 9 }, lifespan: { min: 1200, max: 2200 }, gravityY: 900, rotate: { min: 0, max: 360 } });
   }
 
@@ -150,7 +151,7 @@ export class FxDirector {
   // ── 화면 채널 ────────────────────────────────────────────────
 
   shake(px: number, ms: number): void {
-    const p = px * this.L.shake;
+    const p = Math.min(20, px) * this.L.shake;   // 상한: 판이 화면 밖으로 밀려나지 않게
     if (p < 0.5) return;
     this.scene.cameras.main.shake(ms, p / (VIEW_W), true);
   }
@@ -194,7 +195,7 @@ export class FxDirector {
     this.sfx.play('blocked', { volume: 0.25 });
   }
 
-  private ring(x: number, y: number, color: number, toScale: number, ms: number, tex = 'circle_02', alpha = 0.9): void {
+  ring(x: number, y: number, color: number, toScale: number, ms: number, tex = 'circle_02', alpha = 0.9): void {
     const img = this.scene.add.image(x, y, `fx-${tex}`).setTint(color).setBlendMode('ADD').setScale(0.2).setAlpha(alpha);
     this.layer.add(img);
     this.scene.tweens.add({ targets: img, scale: toScale, alpha: 0, duration: ms, ease: 'Cubic.Out', onComplete: () => img.destroy() });
@@ -209,14 +210,25 @@ export class FxDirector {
 
   // ── 합체 ─────────────────────────────────────────────────────
 
+  // ── 입력 잠금: 굵은 연출이 나오는 동안은 움직일 수 없다 ────────────
+  private busyUntil = 0;
+  lock(ms: number): void { this.busyUntil = Math.max(this.busyUntil, this.now() + ms); }
+  get busy(): boolean { return this.now() < this.busyUntil; }
+
+  /** 판 위 카드가 파도처럼 튀어오름 (768+) */
+  onWave?: (x: number, y: number, power: number) => void;
+
   merge(m: MergeFxInput, score: number): void {
     const tier = tierOf(m.value);
     const col = valueColor(m.value);
     const light = lighten(col, 0.35);
     const { x, y } = m;
-    const full = m.firstTime;           // 첫 도달 = 풀 연출, 반복 = 단축판
+    const full = m.firstTime;           // 이번 판 첫 도달 = 풀 연출, 반복 = 단축판
+    /** 192부터 한 단계씩 끝없이 올라가는 뇌절 레벨: 192→0, 384→1, 768→2, 1536→3 … */
+    const lv = tier === 5 ? Math.max(0, Math.round(Math.log2(m.value / 192))) : -1;
+    const amp = 1 + Math.max(0, lv) * 0.45;
 
-    // 공통: 타일 펀치 스케일 (티어가 높을수록 크게)
+    // 공통: 카드 펀치 스케일 (티어가 높을수록 크게)
     if (m.target) {
       const k = 1.2 + tier * 0.05;
       this.tileFlash(m.target, tier);
@@ -241,11 +253,12 @@ export class FxDirector {
     this.sfx.play('sparkle', { volume: 0.35, detune: tier * 100 });
     if (tier === 2) return;
 
-    // T3: 충격파 + 플래시 + 줌 펀치 + 색수차 고스트 + 저음
+    // T3: 충격파 + 플래시 + 줌 펀치 + 색수차 + 저음
+    this.lock(350);
     this.ring(x, y, 0xffffff, 6, 420, 'circle_02', 0.7);
     this.ring(x, y, col, 3.2, 600, 'light_01', 0.8);
     this.flash(0.16 + (tier - 3) * 0.06);
-    this.zoomPunch(0.03 + (tier - 3) * 0.015);
+    this.zoomPunch(Math.min(0.05, 0.03 + (tier - 3) * 0.01));
     this.ghost(m);
     this.burst('star', 8 + tier * 3, x, y, [col, 0xffffff]);
     this.sfx.play('impact', { volume: 0.6 });
@@ -254,37 +267,135 @@ export class FxDirector {
     this.onMarquee?.('race', 500 + (tier - 3) * 400);
     if (tier === 3) return;
 
-    // T4 (384–768): 뇌절 입문
+    // T4 (48–96): 뇌절 입문
+    this.lock(full ? 1150 : 600);
     const beams = this.L.beams && (tier >= 5 || this.level === 'max');
     if (!beams) this.onBackgroundPulse?.(col, full ? 1 : 0.6);
     this.pillar(x, y, col);
     this.onMarquee?.('rainbow', full ? 2200 : 1200);
-    this.burst('coin', full ? 22 : 10, x, y);
+    this.burst('coin', (full ? 22 : 10) * amp, x, y);
     this.sfx.coins(full ? 10 : 5);
-    this.burst('bolt', 10, x, y, [light, 0xffffff]);
-    this.burst('ember', 40, x, y, [col, light, 0xffffff]);
+    this.burst('bolt', 10 * amp, x, y, [light, 0xffffff]);
+    this.burst('ember', 40 * amp, x, y, [col, light, 0xffffff]);
     this.burst('smoke', 6, x, y, col);
-    this.shake(14, 380);
-    if (this.L.slowmo && full) this.timeStop(260, 0.3);
+    this.shake(12, 380);
+    if (this.L.slowmo && full) this.timeStop(260 + Math.max(0, lv) * 80, 0.3);
     this.sfx.play('whoosh', { volume: 0.4 });
-    if (full || this.level === 'max') this.cutIn(m.value, full, tier);
+    if (full || this.level === 'max' || lv >= 1) this.cutIn(m.value, full, tier);
     if (tier === 4 && !(this.level === 'max')) return;
 
-    // T5 (1536+) — 또는 '뇌절' 설정에서는 T4부터: 히어로 빔 + 갓레이 + 파티클 폭주
+    // T5 (192+): 히어로 빔 + 갓레이 + 파티클 폭주
     if (!this.L.beams) return;
+    this.lock((full ? 1700 : 1000) + Math.max(0, lv) * (full ? 380 : 200));
     this.heroBeams(m, col);
-    this.godRays(x, y, col, tier === 5 ? 1.0 : 0.6);
+    this.godRays(x, y, col, tier === 5 ? Math.min(2.2, 1.0 + Math.max(0, lv) * 0.3) : 0.6);
     if (tier === 5) {
-      this.burst('ember', 120, x, y, [col, light, 0xffffff, 0xff5e8a, 0x4cc9f0]);
-      this.coinRain(40);
-      this.crt?.punch(16);
-      this.burst('confetti', 60, VIEW_W * 0.2, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
-      this.burst('confetti', 60, VIEW_W * 0.8, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
-      this.shake(22, 700);
-      this.sfx.chord(130.8, [0, 7, 12, 16, 19, 24], 1.8, 0.1);
+      this.burst('ember', 120 * amp, x, y, [col, light, 0xffffff, 0xff5e8a, 0x4cc9f0]);
+      this.coinRain(40 * amp);
+      this.crt?.punch(Math.min(28, 14 + lv * 3));
+      this.burst('confetti', 60 * amp, VIEW_W * 0.2, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
+      this.burst('confetti', 60 * amp, VIEW_W * 0.8, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
+      this.shake(Math.min(18, 15 + lv), 700 + lv * 150);
+      this.sfx.chord(130.8, [0, 7, 12, 16, 19, 24], 1.8 + lv * 0.3, 0.1);
       this.sfx.play('shimmer', { volume: 0.5 });
       this.sfx.play('fanfare', { volume: 0.5 });
+      this.overdrive(m, lv, col, full);
     }
+  }
+
+  /**
+   * 192 위로 한 단계마다 새 층을 계속 얹는다 (같은 연출 반복 금지).
+   *  384: 번개 폭풍 + X자 빔        768: 연속 충격파 + 카드 파도 + 무지개 배경
+   *  1536: 유성우 + 슬로모 연장      3072: 불꽃놀이 + 화면 가득 거대 숫자
+   *  6144+: 위 전부를 두 번씩 + 화면 회전 펀치
+   */
+  private overdrive(m: MergeFxInput, lv: number, col: number, full: boolean): void {
+    const { x, y } = m;
+    const reps = lv >= 5 ? 2 : 1;
+    for (let r = 0; r < reps; r++) {
+      const d = r * 700;
+      if (lv >= 1) this.scene.time.delayedCall(80 + d, () => { this.lightningStorm(8 + lv * 4); this.xBeams(m, col); });
+      if (lv >= 2) this.scene.time.delayedCall(200 + d, () => { this.shockwaves(x, y, col, 2 + Math.min(lv, 5)); this.onWave?.(x, y, lv); this.onBackgroundPulse?.(col, 1.6); });
+      if (lv >= 3) this.scene.time.delayedCall(350 + d, () => { this.meteors(30 + lv * 12); if (full && this.L.slowmo) this.timeStop(500, 0.35); });
+      if (lv >= 4) this.scene.time.delayedCall(500 + d, () => { this.fireworks(3 + lv); this.giantNumber(m.value, col); });
+    }
+    if (lv >= 5) {
+      const cam = this.scene.cameras.main;
+      this.scene.tweens.add({ targets: cam, rotation: { from: -0.06, to: 0 }, duration: 600, ease: 'Elastic.Out' });
+    }
+  }
+
+  /** 화면 곳곳에 번개가 내리꽂힌다 */
+  private lightningStorm(n: number): void {
+    for (let i = 0; i < n; i++) {
+      this.scene.time.delayedCall(i * 55, () => {
+        const bx = Math.random() * VIEW_W, by = 120 + Math.random() * (VIEW_H - 200);
+        const b = this.scene.add.image(bx, by, 'fx-spark_02').setBlendMode('ADD').setScale(0.9 + Math.random() * 0.8)
+          .setAngle(Math.random() * 360).setTint([0xffffff, 0xbfe8ff, 0xfff0a0][i % 3]);
+        this.layer.add(b);
+        this.scene.tweens.add({ targets: b, alpha: 0, duration: 160, delay: 60, onComplete: () => b.destroy() });
+        this.burst('spark', 4, bx, by, [0xffffff, 0xbfe8ff]);
+        if (i % 2 === 0) this.sfx.crackle();
+      });
+    }
+  }
+
+  /** 대각선 X자 빔 */
+  private xBeams(m: MergeFxInput, col: number): void {
+    for (const ang of [45, -45]) for (const [tint, w] of [[col, 70], [0xffffff, 22]] as const) {
+      const img = this.scene.add.image(m.x, m.y, 'fx-trace_01').setTint(tint).setBlendMode('ADD').setAngle(ang);
+      img.setDisplaySize(1, VIEW_H * 2.2);
+      this.layer.add(img);
+      this.scene.tweens.add({ targets: img, displayWidth: w, duration: 110, ease: 'Expo.Out' });
+      this.scene.tweens.add({ targets: img, displayWidth: 0, alpha: 0, delay: 700, duration: 300, onComplete: () => img.destroy() });
+    }
+  }
+
+  /** 연속 충격파 */
+  private shockwaves(x: number, y: number, col: number, n: number): void {
+    for (let i = 0; i < n; i++) {
+      this.scene.time.delayedCall(i * 130, () => {
+        this.ring(x, y, i % 2 ? 0xffffff : col, 7 + i, 520, 'circle_02', 0.75);
+        this.sfx.boom(0.5 + i * 0.1);
+        this.shake(8, 120);
+      });
+    }
+  }
+
+  /** 대각선 유성우 */
+  private meteors(n: number): void {
+    const e = this.emitters.meteor;
+    if (!e) return;
+    for (let i = 0; i < n; i++) {
+      this.scene.time.delayedCall(i * 25, () => {
+        e.particleTint = [0xffffff, 0xfff0a0, 0xff8fd8, 0x8fe6ff][i % 4];
+        e.explode(1, Math.random() * VIEW_W * 1.3 - VIEW_W * 0.1, -30);
+      });
+    }
+    this.sfx.riser(0.8, 0.15);
+  }
+
+  /** 화면 여기저기 불꽃놀이 */
+  private fireworks(n: number): void {
+    const cols = [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e, 0xffffff];
+    for (let i = 0; i < n; i++) {
+      this.scene.time.delayedCall(i * 180, () => {
+        const fx = 60 + Math.random() * (VIEW_W - 120), fy = 90 + Math.random() * 260;
+        const c = cols[i % cols.length];
+        this.burst('spark', 30, fx, fy, [c, lighten(c, 0.5), 0xffffff]);
+        this.ring(fx, fy, c, 2.2, 500, 'light_01', 0.7);
+        this.sfx.pop();
+      });
+    }
+  }
+
+  /** 화면을 가득 채우는 거대한 숫자 (보드 뒤) */
+  private giantNumber(value: number, col: number): void {
+    const t = txt(this.scene, VIEW_W / 2, VIEW_H / 2 + 40, String(value), {
+      size: value >= 10000 ? 96 : 144, color: hex(lighten(col, 0.3)), stroke: '#0d0a14', sw: 12,
+    }).setOrigin(0.5).setDepth(5).setAlpha(0).setScale(0.4).setAngle(-8);
+    this.scene.tweens.add({ targets: t, alpha: 0.55, scale: 1.1, angle: 4, duration: 500, ease: 'Back.Out' });
+    this.scene.tweens.add({ targets: t, alpha: 0, scale: 1.4, delay: 1400, duration: 600, onComplete: () => t.destroy() });
   }
 
   /** 합체 순간 타일 윗면이 하얗게 번쩍 (타일 국소: 화면 플래시 제한과 무관) */
@@ -362,7 +473,7 @@ export class FxDirector {
   }
 
   /** 회전하는 갓레이 */
-  private godRays(x: number, y: number, col: number, k: number): void {
+  godRays(x: number, y: number, col: number, k: number): void {
     const a = this.scene.add.image(x, y, 'fx-magic_03').setTint(col).setBlendMode('ADD').setScale(0.2).setAlpha(0.6);
     const b = this.scene.add.image(x, y, 'fx-star_09').setTint(0xffffff).setBlendMode('ADD').setScale(0.2).setAlpha(0.8);
     const c = this.scene.add.image(x, y, 'fx-twirl_01').setTint(lighten(col, 0.3)).setBlendMode('ADD').setScale(0.3).setAlpha(0.45);
@@ -395,7 +506,9 @@ export class FxDirector {
   }
 
   cutIn(value: number, firstTime: boolean, tier: Tier): void {
-    const label = tier >= 5 ? 'JACKPOT!!' : value >= 96 ? 'MEGA!' : 'EPIC!';
+    const lv = tier >= 5 ? Math.max(0, Math.round(Math.log2(value / 192))) : -1;
+    const LABELS = ['JACKPOT!!', 'MEGA JACKPOT!!', 'ULTRA JACKPOT!!!', 'LEGENDARY', 'GODLIKE', 'BEYOND ∞'];
+    const label = tier >= 5 ? LABELS[Math.min(lv, LABELS.length - 1)] : value >= 96 ? 'MEGA!' : 'EPIC!';
     this.announce(String(value), label + (firstTime ? '  ·  이번 판 첫 달성' : ''), valueColor(value),
       tier >= 5 ? COLORS.red : 0x2a1b4a, firstTime ? 1200 : 750);
     if (firstTime) this.sfx.play('record', { volume: 0.55 });
@@ -471,6 +584,41 @@ export class FxDirector {
     const cols = [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e];
     this.burst('confetti', 40, VIEW_W * 0.15, VIEW_H + 20, cols);
     this.burst('confetti', 40, VIEW_W * 0.85, VIEW_H + 20, cols);
+  }
+
+  /** 동전 분수 */
+  fountain(x: number, y: number, n: number): void { this.burst('coin', n, x, y); }
+
+  /** 결과 집계: 카드 값이 클수록 층이 쌓이는 팝 */
+  tallyPop(x: number, y: number, value: number): void {
+    const col = valueColor(value);
+    const lv = Math.max(0, Math.log2(value / 48));          // 48→0, 96→1, 192→2 …
+    this.burst('dust', 8, x, y, [lighten(col, 0.4), 0xffffff]);
+    if (value < 48) return;
+    this.ring(x, y, col, 1.6 + lv * 0.5, 420, 'circle_02', 0.8);
+    this.burst('coin', 6 + lv * 5, x, y);
+    this.burst('spark', 10 + lv * 8, x, y, [col, 0xffffff]);
+    this.shake(4 + lv * 3, 160 + lv * 40);
+    this.sfx.coins(3 + Math.round(lv * 2));
+    if (value >= 192) { this.godRays(x, y, col, 0.5 + lv * 0.15); this.crt?.punch(6 + lv * 3); this.sfx.boom(0.6); this.timeStop(80, 0.05); }
+    if (value >= 384) { this.flash(0.15, lighten(col, 0.5), 160); this.ring(x, y, 0xffffff, 6, 500, 'light_01', 0.6); }
+    if (value >= 768) this.lightningStorm(6);
+  }
+
+  /** 슬롯머신 BIG WIN 단계가 올라갈 때 */
+  winUpgrade(level: number): void {
+    const cols = [0xffc93c, 0xff5a6e, 0x3fe0c9, 0xb04cff];
+    const c = cols[level % cols.length];
+    this.flash(0.2, c, 180);
+    this.shake(10 + level * 4, 300);
+    this.crt?.punch(10 + level * 4);
+    this.burst('coin', 30 + level * 15, VIEW_W / 2, VIEW_H / 2 + 60);
+    this.burst('spark', 30, VIEW_W / 2, VIEW_H / 2 - 40, [c, 0xffffff]);
+    this.ring(VIEW_W / 2, VIEW_H / 2 - 30, c, 8, 600, 'circle_02', 0.8);
+    if (level >= 2) this.fireworks(2 + level);
+    if (level >= 3) this.lightningStorm(10);
+    this.sfx.play('fanfare', { volume: 0.55 });
+    this.sfx.boom(0.8);
   }
 
   /** 동전 비 (메뉴/결과 화면용) */

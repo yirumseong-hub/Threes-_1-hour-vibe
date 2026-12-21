@@ -74,6 +74,15 @@ export class GameScene extends Phaser.Scene {
     });
     this.fx.onBackgroundPulse = (c, s) => this.bg.pulse(c, s);
     this.fx.onMarquee = (m, ms) => this.boardRenderer.marquee?.burst(m, ms);
+    // 768+: 판 위 카드가 합체 지점에서 퍼지는 파도처럼 튀어오른다
+    this.fx.onWave = (x, y, power) => {
+      for (const s of this.boardRenderer.allSprites()) {
+        const c = s.container;
+        const d = Math.hypot(c.x - x, c.y - y);
+        this.tweens.add({ targets: c, y: c.y - (10 + power * 4), angle: Phaser.Math.Between(-8, 8), delay: d * 0.9, duration: 120, yoyo: true, ease: 'Quad.Out',
+          onComplete: () => c.setAngle(0) });
+      }
+    };
 
     this.buildHud();
     this.nextTileUI = new NextTileUI(this, NEXT_X, NEXT_Y);
@@ -252,6 +261,8 @@ export class GameScene extends Phaser.Scene {
 
   private handleMove(dir: Direction): void {
     if (this.gameOver) return;
+    // 굵은 연출이 나오는 동안은 조작 불가 (입력도 쌓아두지 않는다)
+    if (this.fx.busy) { this.buffered = null; return; }
     if (this.isAnimating) { this.buffered = dir; return; }
 
     const [dx, dy] = DELTA[dir];
@@ -316,6 +327,7 @@ export class GameScene extends Phaser.Scene {
     this.nextTileUI.updatePreview(this.board.nextPreview);
     if (!spawn) { this.finishMove(); return; }
     const sp = this.boardRenderer.animateSpawn(spawn, dir, () => this.finishMove());
+    this.sfx.play('slide', { volume: 0.1, detune: 500 + Math.random() * 200 });
     if (spawn.bonus) {
       const x = this.boardRenderer.tileX(spawn.c), y = this.boardRenderer.tileY(spawn.r);
       this.time.delayedCall(90, () => {
@@ -347,7 +359,7 @@ export class GameScene extends Phaser.Scene {
     if (this.buffered) {
       const d = this.buffered;
       this.buffered = null;
-      this.handleMove(d);
+      if (!this.fx.busy) this.handleMove(d);
     }
   }
 
@@ -376,7 +388,7 @@ export class GameScene extends Phaser.Scene {
   private setupDebug(): void {
     if (!new URLSearchParams(location.search).has('debug')) return;
     // 숫자키 = 왼쪽으로 밀면 만들어질 결과값
-    const presets: Record<string, number> = { Digit0: 3, Digit1: 6, Digit2: 12, Digit3: 24, Digit4: 48, Digit5: 96, Digit6: 192, Digit7: 384, Digit8: 768 };
+    const presets: Record<string, number> = { Digit0: 3, Digit1: 6, Digit2: 12, Digit3: 24, Digit4: 48, Digit5: 96, Digit6: 192, Digit7: 384, Digit8: 768, Digit9: 1536, KeyK: 3072, KeyL: 6144 };
     const setup = (v: number) => {
       const a = v === 3 ? 1 : v / 2;
       const b = v === 3 ? 2 : v / 2;

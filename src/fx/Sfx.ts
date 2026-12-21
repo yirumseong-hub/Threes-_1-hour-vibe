@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { Settings } from '../utils/SettingsManager';
+import { ButtonSound } from '../ui/Pixel';
 
 /** 샘플(Kenney CC0) + Web Audio 합성 레이어 */
 export const SFX_KEYS = ['slide', 'merge', 'sparkle', 'shimmer', 'impact', 'record', 'whoosh', 'blocked', 'tick', 'click', 'fanfare'] as const;
@@ -28,6 +29,7 @@ export class Sfx {
       this.master.connect(sm.destination ?? this.ctx.destination);
     }
     scene.sound.mute = Settings.muted;
+    ButtonSound.hover = () => this.blip(1400, 0.025, 0.025);
   }
 
   get muted(): boolean { return this.scene.sound.mute; }
@@ -169,6 +171,26 @@ export class Sfx {
       o.connect(g).connect(this.master!); o.start(t); o.stop(t + 0.55);
     });
   }
+
+  /** 번개 지직 */
+  crackle(): void {
+    if (!this.ready()) return;
+    for (let i = 0; i < 3; i++) this.noiseBurst(0.04 + Math.random() * 0.05, 3000 + Math.random() * 4000, 0.25);
+  }
+
+  /** 불꽃놀이 펑 */
+  pop(): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    this.noiseBurst(0.25, 900, 0.35);
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(320, t); o.frequency.exponentialRampToValueAtTime(60, t + 0.25);
+    const g = ctx.createGain(); g.gain.setValueAtTime(0.35, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
+    o.connect(g).connect(this.master!); o.start(t); o.stop(t + 0.32);
+  }
+
+  /** 슬롯머신 롤링: 짧은 틱이 점점 높아짐 */
+  roll(step: number): void { this.blip(300 + Math.min(step, 40) * 25, 0.035, 0.04); }
 
   /** 화음 패드: 전설 합체용 (톱니파 + 로우패스 = 신스 코러스 느낌) */
   chord(rootHz: number, semis: number[], dur = 1.4, vol = 0.12): void {

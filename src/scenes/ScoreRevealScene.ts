@@ -3,6 +3,7 @@ import { Grid } from '../systems/Board';
 import { BoardRenderer, BOARD_SIZE } from '../ui/BoardRenderer';
 import { SaveManager } from '../utils/SaveManager';
 import { RankManager } from '../utils/RankManager';
+import { startWithName } from '../utils/NameInput';
 import { setupCamera } from '../ui/Camera';
 import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
@@ -26,6 +27,7 @@ export class ScoreRevealScene extends Phaser.Scene {
   private sfx!: Sfx;
   private fx!: FxDirector;
   private shown = { v: 0 };
+  private winShown = false;
 
   constructor() { super('ScoreRevealScene'); }
 
@@ -33,6 +35,7 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.grid = data.grid;
     this.runningTotal = 0;
     this.shown = { v: 0 };
+    this.winShown = false;
   }
 
   create(): void {
@@ -82,9 +85,9 @@ export class ScoreRevealScene extends Phaser.Scene {
     if (spr) {
       this.tweens.add({ targets: spr.container, scale: 1.18, angle: Phaser.Math.Between(-6, 6), duration: 80, yoyo: true, ease: 'Quad.Out' });
     }
-    this.fx.floatText(tx, ty - 30, `+${t.score}`, hex(lighten(valueColor(t.value), 0.45)), t.score >= 243 ? 36 : 24, 40);
+    this.fx.floatText(tx, ty - 30, `+${t.score}`, hex(lighten(valueColor(t.value), 0.45)), t.score >= 243 ? (t.score >= 6561 ? 48 : 36) : 24, 40);
     this.sfx.merge(Math.min(idx, 13), 0.4);
-    if (t.value >= 48) { this.sfx.coins(3); this.fx.shake(3, 120); }
+    this.fx.tallyPop(tx, ty, t.value);
 
     this.runningTotal += t.score;
     this.tweens.killTweensOf(this.shown);
@@ -97,10 +100,60 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.tweens.add({ targets: this.totalText, scale: 1, duration: 120 });
 
     // 갈수록 빨라지는 집계 (발라트로식 가속)
-    this.time.delayedCall(Math.max(90, 320 - idx * 26), () => this.revealNext(tiles, idx + 1));
+    // 큰 카드는 한 박자 더 머문다
+    const big = t.value >= 192 ? 420 : t.value >= 48 ? 160 : 0;
+    this.time.delayedCall(Math.max(90, 320 - idx * 26) + big, () => this.revealNext(tiles, idx + 1));
+  }
+
+  /** 슬롯머신 BIG WIN: 큰 숫자가 굴러 올라가며 단계가 업그레이드된다 */
+  private bigWin(total: number, done: () => void): void {
+    const tiers: [number, string][] = [[5000, 'BIG WIN'], [20000, 'MEGA WIN'], [60000, 'SUPER WIN'], [150000, 'EPIC WIN']];
+    const reach = tiers.filter(([v]) => total >= v);
+    const cx = VIEW_W / 2, cy = VIEW_H / 2;
+    const veil = this.add.rectangle(cx, cy, VIEW_W * 1.4, VIEW_H * 1.4, 0x05020d, 1).setAlpha(0).setDepth(40);
+    this.tweens.add({ targets: veil, alpha: 0.78, duration: 250 });
+    this.fx.godRays(cx, cy - 30, COLORS.gold, 1.6);
+    let level = 0;
+    let title = new BouncyText(this, cx, cy - 70, reach[0][1], {
+      size: 48, stroke: '#0d0a14', sw: 10, colors: ['#ffc93c', '#fff8ec', '#ff5a6e', '#fff8ec'],
+    });
+    title.setDepth(60).setScale(0.2); title.amp = 6; title.rot = 8; title.speed = 2.5;
+    this.tweens.add({ targets: title, scale: 1, duration: 300, ease: 'Back.Out' });
+    const num = txt(this, cx, cy + 10, '0', { font: FONT_MONO, size: 48, color: '#ffcf4a', stroke: '#0d0a14', sw: 8 }).setOrigin(0.5).setDepth(60);
+    this.fx.winUpgrade(0);
+    const roll = { v: 0 };
+    const dur = 1400 + reach.length * 700;
+    let step = 0;
+    const fountain = this.time.addEvent({ delay: 120, loop: true, callback: () => this.fx.fountain(cx + Phaser.Math.Between(-120, 120), VIEW_H + 10, 3) });
+    this.tweens.add({
+      targets: roll, v: total, duration: dur, ease: 'Cubic.In',
+      onUpdate: () => {
+        num.setText(String(Math.round(roll.v)));
+        if (++step % 2 === 0) this.sfx.roll(step / 2);
+        const next = reach[level + 1];
+        if (next && roll.v >= next[0]) {
+          level++;
+          title.destroy();
+          title = new BouncyText(this, cx, cy - 70, next[1], { size: 48, stroke: '#0d0a14', sw: 10, colors: ['#ffc93c', '#fff8ec', '#3fe0c9', '#fff8ec'] });
+          title.setDepth(60).setScale(1.8); title.amp = 6 + level * 2; title.rot = 8 + level * 2; title.speed = 2.5 + level * 0.5;
+          this.tweens.add({ targets: title, scale: 1, duration: 260, ease: 'Back.Out' });
+          this.fx.winUpgrade(level);
+        }
+      },
+      onComplete: () => {
+        num.setScale(1.4);
+        this.tweens.add({ targets: num, scale: 1, duration: 300, ease: 'Back.Out' });
+        this.sfx.coins(14); this.fx.coinRain(40 + level * 20);
+        this.time.delayedCall(1100, () => {
+          fountain.remove();
+          this.tweens.add({ targets: [veil, num, title], alpha: 0, duration: 300, onComplete: () => { veil.destroy(); num.destroy(); title.destroy(); done(); } });
+        });
+      },
+    });
   }
 
   private showResult(): void {
+    if (this.runningTotal >= 5000 && !this.winShown) { this.winShown = true; this.bigWin(this.runningTotal, () => this.showResult()); return; }
     const cx = VIEW_W / 2, cy = VIEW_H / 2 + 60;
     const save = new SaveManager();
     const prevBest = save.loadHighScore();
@@ -131,13 +184,13 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.tweens.add({ targets: box, alpha: 1, y: cy, duration: 320, ease: 'Back.Out' });
 
     // 버튼: 칩 두 개
-    const again = chipButton(this, cx - 78, cy + 96, 15, COLORS.teal, '다시', () => this.scene.start('GameScene'), {
+    const again = chipButton(this, cx - 78, cy + 96, 15, COLORS.teal, '다시', () => startWithName(this, () => this.sfx.coins(6)), {
       size: 24, sfx: () => this.sfx.play('click', { volume: 0.6 }),
     }).setDepth(60).setScale(0);
     const home = chipButton(this, cx + 78, cy + 96, 15, 0x5b4a8a, '메뉴', () => this.scene.start('MenuScene'), {
       size: 24, sfx: () => this.sfx.play('click', { volume: 0.6 }),
     }).setDepth(60).setScale(0);
     this.tweens.add({ targets: [again, home], scale: 1, delay: 250, duration: 300, ease: 'Back.Out' });
-    this.input.keyboard?.once('keydown-ENTER', () => this.scene.start('GameScene'));
+    this.input.keyboard?.on('keydown-ENTER', () => { if (!document.getElementById('ni-root')) startWithName(this, () => this.sfx.coins(6)); });
   }
 }

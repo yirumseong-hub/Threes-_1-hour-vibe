@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { SaveManager } from '../utils/SaveManager';
-import { openNameInput } from '../utils/NameInput';
+import { startWithName } from '../utils/NameInput';
 import { setupCamera } from '../ui/Camera';
 import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
@@ -8,7 +8,7 @@ import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
 import { COLORS, PX, VIEW_W, tileLabel } from '../ui/Theme';
 import { tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont, TEX_SCALE } from '../ui/TileTextures';
-import { panel, txt, BouncyText, chipButton, ticketButton, keyButton } from '../ui/Pixel';
+import { panel, txt, BouncyText, chipButton, ticketButton } from '../ui/Pixel';
 import { Settings } from '../utils/SettingsManager';
 
 export class MenuScene extends Phaser.Scene {
@@ -36,18 +36,8 @@ export class MenuScene extends Phaser.Scene {
     this.fx = new FxDirector(this, this.sfx, { left: 0, top: 0, size: VIEW_W, cellX: c => c, cellY: r => r });
     const cx = VIEW_W / 2;
 
-    // ── 상단: 이름표 + 이름 바꾸기 ──
-    panel(this, 15, 12, 270, 42, 'nameplate', { fill: COLORS.panel, r: 2, lip: 2, trim: COLORS.brassLo }).setDepth(10);
-    const name = txt(this, 30, 32, `♠ ${this.save.loadName()}`, { size: 12, color: COLORS.text }).setOrigin(0, 0.5).setDepth(11);
-    keyButton(this, VIEW_W - 66, 32, 42, '이름 변경', () => {
-      this.input.enabled = false;
-      openNameInput(this.save.loadName(),
-        n => { this.input.enabled = true; this.save.saveName(n); name.setText(`♠ ${n}`); },
-        () => { this.input.enabled = true; });
-    }, { w: 108, size: 12, sfx: () => this.sfx.play('click', { volume: 0.5 }) }).c.setDepth(20);
-
     // ── 간판: 붉은 판 + 황동 테 + 전구 ──
-    const sx = 30, sy = 72, sw = 480, sh = 174;
+    const sx = 30, sy = 30, sw = 480, sh = 174;
     panel(this, sx, sy, sw, sh, 'sign', { fill: COLORS.red, trim: COLORS.brass, rivets: COLORS.brass, lip: 4, r: 4 }).setDepth(10);
     new Marquee(this, sx + 12, sy + 12, sw - 24, sh - 30, 30, 12, { mode: 'chase' });
     const title = new BouncyText(this, cx, sy + 72, 'THREES', {
@@ -60,10 +50,10 @@ export class MenuScene extends Phaser.Scene {
     this.tweens.add({ targets: title, scale: 1, duration: 500, ease: 'Back.Out', onStart: () => this.sfx.coins(6) });
 
     // ── 합체 시연: 1 + 2 → 3, 3 + 3 → 6 … 반복 ──
-    this.demoLoop(cx, 316);
+    this.demoLoop(cx, 288);
 
     // ── 규칙 카드 (펠트) ──
-    const ry = 382;
+    const ry = 354;
     panel(this, 30, ry, 480, 180, 'rules', { fill: COLORS.felt, trim: COLORS.brass, lip: 3 }).setDepth(10);
     txt(this, cx, ry + 21, 'HOW TO PLAY', { size: 12, color: COLORS.goldHex }).setOrigin(0.5).setDepth(11);
     const lines: [string, string][] = [
@@ -79,9 +69,9 @@ export class MenuScene extends Phaser.Scene {
     });
 
     // ── 버튼: 칩(PLAY) + 티켓(RANKING) ──
-    const by = 630;
-    const play = chipButton(this, 168, by, 19, COLORS.red, 'PLAY', () => this.scene.start('GameScene'), {
-      size: 24, sfx: () => { this.sfx.play('click', { volume: 0.6 }); this.sfx.coins(3); },
+    const by = 612;
+    const play = chipButton(this, 168, by, 19, COLORS.red, 'PLAY', () => this.play(), {
+      size: 24, sfx: () => this.sfx.play('click', { volume: 0.6 }),
     }).setDepth(20);
     this.tweens.add({ targets: play, y: by - 6, duration: 700, yoyo: true, repeat: -1, ease: 'Sine.InOut' });
     ticketButton(this, 381, by - 3, 210, 78, COLORS.brass, 'RANKING', () => this.scene.start('RankingScene'), {
@@ -90,7 +80,7 @@ export class MenuScene extends Phaser.Scene {
 
     const best = this.save.loadHighScore();
     const bestTile = Settings.bestTile;
-    txt(this, cx, 708, best > 0 ? `BEST ${best}${bestTile ? `  ·  최고 카드 ${bestTile}` : ''}` : '첫 판을 시작해 보세요!', {
+    txt(this, cx, 700, best > 0 ? `BEST ${best}${bestTile ? `  ·  최고 카드 ${bestTile}` : ''}` : '첫 판을 시작해 보세요!', {
       size: 12, color: COLORS.goldHex,
     }).setOrigin(0.5).setDepth(11);
 
@@ -98,8 +88,14 @@ export class MenuScene extends Phaser.Scene {
     this.time.addEvent({ delay: 4200, loop: true, callback: () => { this.fx.coinRain(14); this.sfx.coins(5); } });
     this.time.delayedCall(700, () => this.fx.coinRain(20));
 
-    this.input.keyboard?.on('keydown-ENTER', () => this.scene.start('GameScene'));
-    this.input.keyboard?.on('keydown-SPACE', () => this.scene.start('GameScene'));
+    this.input.keyboard?.on('keydown-ENTER', () => this.play());
+    this.input.keyboard?.on('keydown-SPACE', () => this.play());
+  }
+
+  /** 매 판 이름을 적어야 시작 */
+  private play(): void {
+    if (document.getElementById('ni-root')) return;
+    startWithName(this, () => this.sfx.coins(6));
   }
 
   private demoLoop(cx: number, cy: number): void {
