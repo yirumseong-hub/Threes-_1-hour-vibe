@@ -4,7 +4,7 @@ import { ScoreManager } from '../systems/ScoreManager';
 import { BoardRenderer, BOARD_SIZE } from '../ui/BoardRenderer';
 import { NextTileUI } from '../ui/NextTileUI';
 import { setupCamera } from '../ui/Camera';
-import { COLORS, FONT_NUM, FONT_UI, VIEW_W, VIEW_H, tierOf, valueColor, lighten } from '../ui/Theme';
+import { COLORS, FONT_NUM, FONT_UI, VIEW_W, VIEW_H, tierOf, valueColor, lighten, TIER_GATES } from '../ui/Theme';
 import { Background } from '../fx/Background';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
@@ -56,7 +56,7 @@ export class GameScene extends Phaser.Scene {
     this.runBestTile = this.board.getMaxTileValue();
 
     const bx = (VIEW_W - BOARD_SIZE) / 2;
-    const by = 212;
+    const by = 218;
     this.boardRenderer = new BoardRenderer(this, bx, by);
     this.boardRenderer.drawBackground();
     this.boardRenderer.render(this.board.getGrid());
@@ -67,7 +67,7 @@ export class GameScene extends Phaser.Scene {
     });
     this.fx.onBackgroundPulse = (c, s) => this.bg.pulse(c, s);
 
-    this.nextTileUI = new NextTileUI(this, VIEW_W / 2, 128);
+    this.nextTileUI = new NextTileUI(this, VIEW_W - 95, 136);
     this.nextTileUI.updatePreview(this.board.nextPreview);
 
     this.buildHud();
@@ -89,37 +89,84 @@ export class GameScene extends Phaser.Scene {
 
   // ── HUD ─────────────────────────────────────────────────────
 
-  private buildHud(): void {
-    const mkLabel = (x: number, t: string) => this.add.text(x, 100, t, {
-      fontFamily: FONT_NUM, fontSize: '15px', color: COLORS.textDim,
-    }).setOrigin(0.5).setLetterSpacing(3).setDepth(20);
-    mkLabel(105, 'SCORE');
-    mkLabel(VIEW_W - 105, 'BEST');
-    this.scoreText = this.add.text(105, 136, '0', {
-      fontFamily: FONT_NUM, fontSize: '40px', color: COLORS.text, stroke: '#0b0718', strokeThickness: 6,
-    }).setOrigin(0.5).setDepth(20);
-    this.bestText = this.add.text(VIEW_W - 105, 136, String(this.save.loadHighScore()), {
-      fontFamily: FONT_NUM, fontSize: '30px', color: COLORS.goldHex, stroke: '#0b0718', strokeThickness: 6,
-    }).setOrigin(0.5).setDepth(20);
-    this.chainText = this.add.text(VIEW_W / 2, 694, '', {
-      fontFamily: FONT_NUM, fontSize: '18px', color: COLORS.textDim,
-    }).setOrigin(0.5).setDepth(20).setLetterSpacing(2);
+  private milestoneFill!: Phaser.GameObjects.Graphics;
+  private milestoneText!: Phaser.GameObjects.Text;
+  private milestoneGoal!: Phaser.GameObjects.Text;
 
-    this.iconButton(36, 40, '←', () => this.scene.start('MenuScene'));
-    const mute = this.iconButton(VIEW_W - 36, 40, this.sfx.muted ? '✕' : '♪', () => {
+  private buildHud(): void {
+    // 상단 HUD 카드: 왼쪽 점수, 가운데 체인, 오른쪽 NEXT 슬롯
+    const L = 45, R = VIEW_W - 45, T = 74, H = 112;
+    const g = this.add.graphics().setDepth(19);
+    g.fillStyle(0x000000, 0.3); g.fillRoundedRect(L, T + 6, R - L, H, 22);
+    g.fillStyle(COLORS.panelEdge, 1); g.fillRoundedRect(L, T + 4, R - L, H, 22);
+    g.fillStyle(COLORS.panel, 1); g.fillRoundedRect(L, T, R - L, H, 22);
+    g.fillStyle(0xffffff, 0.05); g.fillRoundedRect(L + 4, T + 4, R - L - 8, H * 0.42, 18);
+    // NEXT 슬롯 (움푹 들어간 칸)
+    g.fillStyle(COLORS.cell, 1); g.fillRoundedRect(R - 112, T + 10, 100, H - 20, 16);
+    g.lineStyle(2, COLORS.cellEdge, 1); g.strokeRoundedRect(R - 112, T + 10, 100, H - 20, 16);
+
+    this.add.text(L + 22, T + 20, 'SCORE', { fontFamily: FONT_NUM, fontSize: '14px', color: COLORS.textDim }).setLetterSpacing(3).setDepth(20);
+    this.scoreText = this.add.text(L + 20, T + 62, '0', {
+      fontFamily: FONT_NUM, fontSize: '50px', color: '#ffffff', stroke: '#0b0718', strokeThickness: 4,
+    }).setOrigin(0, 0.5).setDepth(20);
+    this.bestText = this.add.text(L + 22, T + 94, `BEST ${this.save.loadHighScore()}`, {
+      fontFamily: FONT_NUM, fontSize: '15px', color: COLORS.goldHex,
+    }).setOrigin(0, 0.5).setDepth(20).setLetterSpacing(1);
+    this.chainText = this.add.text(R - 150, T + 62, '', {
+      fontFamily: FONT_NUM, fontSize: '20px', color: COLORS.textDim, align: 'right',
+    }).setOrigin(1, 0.5).setDepth(20).setLetterSpacing(1);
+
+    // 하단: 다음 연출 단계까지 진행도
+    const by = 694, bl = 150, br = VIEW_W - 150;
+    const track = this.add.graphics().setDepth(20);
+    track.fillStyle(COLORS.cell, 1); track.fillRoundedRect(bl, by - 6, br - bl, 12, 6);
+    track.lineStyle(1.5, COLORS.cellEdge, 1); track.strokeRoundedRect(bl, by - 6, br - bl, 12, 6);
+    this.milestoneFill = this.add.graphics().setDepth(21);
+    this.milestoneText = this.add.text(bl - 12, by, '', { fontFamily: FONT_UI, fontSize: '15px', color: COLORS.text }).setOrigin(1, 0.5).setDepth(21);
+    this.milestoneGoal = this.add.text(br + 12, by, '', { fontFamily: FONT_UI, fontSize: '15px', color: COLORS.goldHex }).setOrigin(0, 0.5).setDepth(21);
+    this.updateMilestone(false);
+
+    // 상단 바
+    this.iconButton(36, 36, '←', () => this.scene.start('MenuScene'));
+    const mute = this.iconButton(VIEW_W - 36, 36, this.sfx.muted ? '✕' : '♪', () => {
       this.sfx.setMuted(!this.sfx.muted);
       mute.setText(this.sfx.muted ? '✕' : '♪');
       if (!this.sfx.muted) this.sfx.play('click', { volume: 0.5 });
     });
-    const fxBtn = this.pillButton(VIEW_W - 130, 40, FX_LABEL[Settings.fxLevel], () => {
+    const fxBtn = this.pillButton(VIEW_W - 128, 36, FX_LABEL[Settings.fxLevel], () => {
       const order: FxLevel[] = ['low', 'normal', 'max'];
       const next = order[(order.indexOf(Settings.fxLevel) + 1) % 3];
       Settings.fxLevel = next;
       fxBtn.setText(FX_LABEL[next]);
       this.sfx.play('click', { volume: 0.5 });
-      // 바뀐 강도를 바로 체감하도록 미리보기 폭발
-      this.fx.merge({ x: VIEW_W / 2, y: 128, value: next === 'max' ? 96 : next === 'normal' ? 24 : 6, row: 0, col: 0, chain: 0, firstTime: false }, 0);
+      this.fx.merge({ x: VIEW_W - 95, y: 130, value: next === 'max' ? 48 : next === 'normal' ? 12 : 6, row: 0, col: 0, chain: 0, firstTime: false }, 0);
     });
+    this.add.text(VIEW_W / 2, 36, 'THREES!', { fontFamily: FONT_NUM, fontSize: '22px', color: '#ffffff', stroke: COLORS.accentHex, strokeThickness: 6 })
+      .setOrigin(0.5).setDepth(20);
+  }
+
+  /** 하단 진행도: 지금 최고 타일 → 다음 연출 단계 */
+  private updateMilestone(animate = true): void {
+    const max = this.board.getMaxTileValue();
+    const goal = TIER_GATES.find(v => v > max);
+    const bl = 150, br = VIEW_W - 150, by = 694;
+    this.milestoneText.setText(`최고 ${max}`);
+    let k = 1;
+    if (goal) {
+      const prev = [...TIER_GATES].reverse().find(v => v <= max) ?? 3;
+      k = Math.max(0.04, Math.min(1, (Math.log2(max) - Math.log2(prev)) / (Math.log2(goal) - Math.log2(prev))));
+      this.milestoneGoal.setText(goal >= 192 ? `${goal} 뇌절` : String(goal));
+    } else this.milestoneGoal.setText('MAX');
+    const col = valueColor(goal ?? max);
+    this.milestoneFill.clear();
+    this.milestoneFill.fillStyle(col, 1);
+    this.milestoneFill.fillRoundedRect(bl + 2, by - 4, Math.max(8, (br - bl - 4) * k), 8, 4);
+    this.milestoneGoal.setColor('#' + lighten(col, 0.3).toString(16).padStart(6, '0'));
+    if (animate) {
+      this.tweens.killTweensOf(this.milestoneText);
+      this.milestoneText.setScale(1.4);
+      this.tweens.add({ targets: this.milestoneText, scale: 1, duration: 200, ease: 'Back.Out' });
+    }
   }
 
   private iconButton(x: number, y: number, label: string, onTap: () => void): Phaser.GameObjects.Text {
@@ -167,7 +214,7 @@ export class GameScene extends Phaser.Scene {
     this.scoreText.setScale(1);
     this.tweens.add({ targets: this.scoreText, scale: k, duration: 80, yoyo: true, ease: 'Quad.Out' });
     if (v > this.save.loadHighScore()) {
-      this.bestText.setText(String(v));
+      this.bestText.setText(`BEST ${v}`);
     }
   }
 
@@ -247,6 +294,7 @@ export class GameScene extends Phaser.Scene {
       if (tierOf(newRecord) >= 3) this.fx.celebrate();
     }
     if (newRecord > this.runBestTile) this.runBestTile = newRecord;
+    if (merges.length) this.updateMilestone(newRecord >= this.board.getMaxTileValue());
 
     this.setScore(this.scoreMgr.boardScore(grid));
 
@@ -268,7 +316,7 @@ export class GameScene extends Phaser.Scene {
   private updateChainText(): void {
     if (this.chain >= 2) {
       const col = lighten(valueColor([3, 6, 12, 24, 48, 96, 192, 384][Math.min(this.chain - 2, 7)]), 0.2);
-      this.chainText.setText(`CHAIN ×${this.chain}`).setColor('#' + col.toString(16).padStart(6, '0')).setAlpha(1);
+      this.chainText.setText(`CHAIN\n×${this.chain}`).setColor('#' + col.toString(16).padStart(6, '0')).setAlpha(1);
       this.tweens.killTweensOf(this.chainText);
       this.chainText.setScale(1.3);
       this.tweens.add({ targets: this.chainText, scale: 1, duration: 160, ease: 'Back.Out' });
@@ -318,6 +366,7 @@ export class GameScene extends Phaser.Scene {
       this.board.setValues([[a, b, 0, 1], [3, 6, 12, 2], [0, 24, 0, 0], [0, 0, 48, 0]]);
       this.boardRenderer.render(this.board.getGrid());
       this.nextTileUI.updatePreview(this.board.nextPreview);
+      this.updateMilestone(false);
       this.isAnimating = false;
       this.gameOver = false;
     };

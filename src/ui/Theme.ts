@@ -61,19 +61,22 @@ export type Tier = 0 | 1 | 2 | 3 | 4 | 5;
  *  T1: 6–12
  *  T2: 24–48
  *  T3: 96–192     캐주얼 플레이어가 주로 끝나는 구간
- *  T4: 384–768    뇌절 입문 (숙련자 대부분 도달, 캐주얼은 드묾)
- *  T5: 1536+      풀 뇌절 (숙련자 5~8%)
+ *  T4: 192–384    뇌절 입문 (캐주얼 3명 중 1명 도달)
+ *  T5: 768+       풀 뇌절 (숙련자 절반 도달)
  */
 export function tierOf(v: number): Tier {
-  if (v >= 1536) return 5;
-  if (v >= 384) return 4;
-  if (v >= 96) return 3;
-  if (v >= 24) return 2;
+  if (v >= 768) return 5;
+  if (v >= 192) return 4;
+  if (v >= 48) return 3;
+  if (v >= 12) return 2;
   if (v >= 6) return 1;
   return 0;
 }
 
-export function isLegendary(v: number): boolean { return v >= 384; }
+export function isLegendary(v: number): boolean { return v >= 192; }
+
+/** 다음 연출 단계가 열리는 타일 값 */
+export const TIER_GATES = [6, 12, 48, 192, 768];
 
 export function lighten(c: number, f: number): number {
   const r = (c >> 16) & 0xff, g = (c >> 8) & 0xff, b = c & 0xff;
