@@ -8,41 +8,113 @@ export interface Tile {
 export type Grid = (Tile | null)[][];
 export type Direction = 'left' | 'right' | 'up' | 'down';
 
+/** 한 번의 이동에서 일어난 합체 기록 (연출용) */
+export interface MergeEvent {
+  id: string;          // 합체 후 남는 타일 id (움직여 들어온 쪽)
+  absorbedId: string;  // 흡수되어 사라지는 타일 id
+  value: number;       // 합체 결과값
+  r: number;
+  c: number;
+}
+
+export interface MoveInfo {
+  direction: Direction;
+  movedLines: number[];   // 실제로 밀린 행(left/right) 또는 열(up/down) 인덱스
+  merges: MergeEvent[];
+}
+
+export interface SpawnInfo {
+  id: string;
+  value: number;
+  r: number;
+  c: number;
+  bonus: boolean;
+}
+
+/** 다음 타일 예고: 보너스일 때는 실제 값을 포함한 후보 최대 3개를 보여준다 (원작 방식) */
+export interface NextPreview {
+  value: number;
+  bonus: boolean;
+  candidates: number[];
+}
+
+export type Rng = () => number;
+
+export const TILE_VALUES = [1, 2, 3, 6, 12, 24, 48, 96, 192, 384, 768, 1536, 3072, 6144, 12288];
+
+/** 밸런스 파라미터 (balance-sim으로 검증한 값) */
+export const BALANCE = {
+  startTiles: 9,          // 시작 시 덱에서 뽑아 배치하는 타일 수 (원작 9)
+  bonusMinMax: 48,        // 보드 최대값이 이 이상이어야 보너스 등장
+  bonusChance: 1 / 21,    // 보너스 확률 (원작 1/21)
+  bonusDivisor: 8,        // 보너스 최대값 = 보드 최대값 / 8
+};
+
 let tileIdCounter = 0;
 function makeTile(value: number): Tile {
   return { value, id: `t${tileIdCounter++}` };
 }
 
-function randomFrom<T>(arr: T[]): T {
-  return arr[Math.floor(Math.random() * arr.length)];
-}
-
+/**
+ * THREES 규칙
+ *  - 한 번 밀면 각 줄은 최대 1칸만 이동한다 (벽 끝까지 미끄러지지 않음)
+ *  - 줄 안에서 벽 쪽부터 보아 처음으로 '빈 칸' 또는 '합체 가능'한 지점에서 한 번만 밀린다
+ *  - 새 타일은 방금 밀린 줄들 중 하나의, 이동 방향 반대편 가장자리에 1개 등장
+ *  - 다음 타일은 미리 공개된다 (12장 덱: 1·2·3 각 4장 + 낮은 확률의 보너스)
+ */
 export class Board {
   private grid: Grid;
   private rules: TileMergeRules;
-  nextTile: number;
-  private bag: number[] = [];
+  private rng: Rng;
+  private deck: number[] = [];
+  private next!: NextPreview;
+  lastMove: MoveInfo | null = null;
+  lastSpawn: SpawnInfo | null = null;
 
-  constructor() {
+  constructor(rng: Rng = Math.random) {
+    this.rng = rng;
     this.rules = new TileMergeRules();
-    this.grid = Array.from({ length: 4 }, () => Array(4).fill(null));
-    this.nextTile = this.computeNextTile();
+    this.grid = Array.from({ length: 4 }, () => Array<Tile | null>(4).fill(null));
     this.initGrid();
+    this.next = this.drawNext();
   }
 
-  // 백 시스템: [1,1,2,2,3,3] 배치를 셔플 후 순차 드로우
-  private fromBag(): number {
-    if (this.bag.length === 0) {
-      this.bag = [1, 1, 2, 2, 3, 3];
-      for (let i = this.bag.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [this.bag[i], this.bag[j]] = [this.bag[j], this.bag[i]];
+  // ── 다음 타일 ────────────────────────────────────────────────
+
+  /** 하위 호환: 기존 코드가 읽던 다음 타일 값 */
+  get nextTile(): number { return this.next.value; }
+  get nextPreview(): NextPreview { return this.next; }
+
+  private fromDeck(): number {
+    if (this.deck.length === 0) {
+      this.deck = [1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3];
+      for (let i = this.deck.length - 1; i > 0; i--) {
+        const j = Math.floor(this.rng() * (i + 1));
+        [this.deck[i], this.deck[j]] = [this.deck[j], this.deck[i]];
       }
     }
-    return this.bag.pop()!;
+    return this.deck.pop()!;
   }
 
-  private getMaxTileValue(): number {
+  private drawNext(): NextPreview {
+    const max = this.getMaxTileValue();
+    if (max >= BALANCE.bonusMinMax && this.rng() < BALANCE.bonusChance) {
+      const cap = max / BALANCE.bonusDivisor;
+      const pool = TILE_VALUES.filter(v => v >= 6 && v <= cap);
+      if (pool.length > 0) {
+        const idx = Math.floor(this.rng() * pool.length);
+        const value = pool[idx];
+        // 실제 값을 포함하는 연속 후보 최대 3개
+        const span = Math.min(3, pool.length);
+        const start = Math.max(0, Math.min(idx - Math.floor(this.rng() * span), pool.length - span));
+        return { value, bonus: true, candidates: pool.slice(start, start + span) };
+      }
+    }
+    const v = this.fromDeck();
+    return { value: v, bonus: false, candidates: [v] };
+  }
+
+  getMaxTileValue(): number {
     let max = 0;
     for (let r = 0; r < 4; r++)
       for (let c = 0; c < 4; c++) {
@@ -52,37 +124,32 @@ export class Board {
     return max;
   }
 
-  // 최대 타일이 48 이상이면 maxTile/8 이하의 유효 THREES 값 중 랜덤 (보너스 타일)
-  private computeNextTile(): number {
-    const maxTile = this.getMaxTileValue();
-    if (maxTile >= 48) {
-      const cap = Math.floor(maxTile / 8);
-      const valid = [1, 2, 3, 6, 12, 24, 48, 96, 192, 384, 768, 1536, 3072, 6144]
-        .filter(v => v <= cap);
-      if (valid.length > 0) return valid[Math.floor(Math.random() * valid.length)];
-    }
-    return this.fromBag();
-  }
+  // ── 초기화 ───────────────────────────────────────────────────
 
   private initGrid(): void {
-    const startValues = [1, 1, 2];
-    const positions = this.shufflePositions();
-    startValues.forEach((v, i) => {
-      const [r, c] = positions[i];
-      this.grid[r][c] = makeTile(v);
-    });
+    const cells: [number, number][] = [];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) cells.push([r, c]);
+    for (let i = cells.length - 1; i > 0; i--) {
+      const j = Math.floor(this.rng() * (i + 1));
+      [cells[i], cells[j]] = [cells[j], cells[i]];
+    }
+    for (let i = 0; i < BALANCE.startTiles; i++) {
+      const [r, c] = cells[i];
+      this.grid[r][c] = makeTile(this.fromDeck());
+    }
   }
 
-  private shufflePositions(): [number, number][] {
-    const all: [number, number][] = [];
+  /** 디버그용: 값 배열로 보드를 통째로 세팅 (0 = 빈 칸) */
+  setValues(values: number[][]): void {
     for (let r = 0; r < 4; r++)
       for (let c = 0; c < 4; c++)
-        all.push([r, c]);
-    for (let i = all.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [all[i], all[j]] = [all[j], all[i]];
-    }
-    return all;
+        this.grid[r][c] = values[r][c] ? makeTile(values[r][c]) : null;
+    this.next = this.drawNext();
+  }
+
+  /** 디버그용: 다음 타일 강제 지정 */
+  forceNext(value: number): void {
+    this.next = { value, bonus: value > 3, candidates: [value] };
   }
 
   getGrid(): Grid { return this.grid; }
@@ -95,83 +162,106 @@ export class Board {
     return empty;
   }
 
+  // ── 이동 ─────────────────────────────────────────────────────
+
+  /** 줄 i번째 칸의 좌표 (벽 쪽이 0) */
+  private cellOf(dir: Direction, line: number, i: number): [number, number] {
+    switch (dir) {
+      case 'left':  return [line, i];
+      case 'right': return [line, 3 - i];
+      case 'up':    return [i, line];
+      case 'down':  return [3 - i, line];
+    }
+  }
+
+  private readLine(dir: Direction, line: number): (Tile | null)[] {
+    const out: (Tile | null)[] = [];
+    for (let i = 0; i < 4; i++) {
+      const [r, c] = this.cellOf(dir, line, i);
+      out.push(this.grid[r][c]);
+    }
+    return out;
+  }
+
+  private writeLine(dir: Direction, line: number, cells: (Tile | null)[]): void {
+    for (let i = 0; i < 4; i++) {
+      const [r, c] = this.cellOf(dir, line, i);
+      this.grid[r][c] = cells[i];
+    }
+  }
+
+  /** 줄에서 처음으로 밀리는 지점. 없으면 -1 */
+  private shiftPoint(line: (Tile | null)[]): number {
+    for (let i = 1; i < 4; i++) {
+      const cur = line[i];
+      if (!cur) continue;
+      const prev = line[i - 1];
+      if (!prev || this.rules.canMerge(prev.value, cur.value)) return i;
+    }
+    return -1;
+  }
+
+  canMove(dir: Direction): boolean {
+    for (let l = 0; l < 4; l++)
+      if (this.shiftPoint(this.readLine(dir, l)) >= 0) return true;
+    return false;
+  }
+
   slide(direction: Direction): boolean {
-    const before = this.serialize();
+    const info: MoveInfo = { direction, movedLines: [], merges: [] };
 
-    if (direction === 'left' || direction === 'right') {
-      for (let r = 0; r < 4; r++) {
-        this.grid[r] = this.processLine(this.grid[r].map(t => t), direction === 'right');
-      }
-    } else {
-      for (let c = 0; c < 4; c++) {
-        const col = [this.grid[0][c], this.grid[1][c], this.grid[2][c], this.grid[3][c]];
-        const processed = this.processLine(col, direction === 'down');
-        for (let r = 0; r < 4; r++) this.grid[r][c] = processed[r];
-      }
-    }
+    for (let l = 0; l < 4; l++) {
+      const line = this.readLine(direction, l);
+      const p = this.shiftPoint(line);
+      if (p < 0) continue;
 
-    return this.serialize() !== before;
-  }
-
-  private processLine(line: (Tile | null)[], reverse: boolean): (Tile | null)[] {
-    if (reverse) line = [...line].reverse();
-
-    const tiles = line.filter(t => t !== null) as Tile[];
-    const result: (Tile | null)[] = [];
-    let i = 0;
-
-    while (i < tiles.length) {
-      if (i + 1 < tiles.length && this.rules.canMerge(tiles[i].value, tiles[i + 1].value)) {
-        const merged = this.rules.mergeResult(tiles[i].value, tiles[i + 1].value);
-        result.push({ id: tiles[i].id, value: merged });
-        i += 2;
+      const prev = line[p - 1];
+      const cur = line[p]!;
+      if (prev) {
+        // 합체: 움직여 들어온 타일이 남고(애니메이션 연속성), 제자리 타일은 흡수
+        const value = this.rules.mergeResult(prev.value, cur.value);
+        const merged: Tile = { id: cur.id, value };
+        line[p - 1] = merged;
+        const [r, c] = this.cellOf(direction, l, p - 1);
+        info.merges.push({ id: cur.id, absorbedId: prev.id, value, r, c });
       } else {
-        result.push(tiles[i]);
-        i++;
+        line[p - 1] = cur;
       }
+      for (let j = p + 1; j < 4; j++) line[j - 1] = line[j];
+      line[3] = null;
+
+      this.writeLine(direction, l, line);
+      info.movedLines.push(l);
     }
 
-    while (result.length < 4) result.push(null);
-    return reverse ? result.reverse() : result;
+    if (info.movedLines.length === 0) return false;
+    this.lastMove = info;
+    this.lastSpawn = null;
+    return true;
   }
 
-  // 슬라이드와 분리: 이동 애니메이션 완료 후 GameScene에서 호출
-  spawnNextTile(): void {
-    const empty = this.getEmptyCells();
-    if (empty.length === 0) return;
-    const [r, c] = randomFrom(empty);
-    this.grid[r][c] = makeTile(this.nextTile);
-    this.nextTile = this.computeNextTile();
+  /** 이동 애니메이션 후 호출: 밀린 줄 중 하나의 반대편 가장자리에 다음 타일 배치 */
+  spawnNextTile(): SpawnInfo | null {
+    const mv = this.lastMove;
+    if (!mv || mv.movedLines.length === 0) return null;
+    const line = mv.movedLines[Math.floor(this.rng() * mv.movedLines.length)];
+    const [r, c] = this.cellOf(mv.direction, line, 3);
+    if (this.grid[r][c]) return null; // 이론상 불가 (밀린 줄의 끝은 항상 빔)
+    const tile = makeTile(this.next.value);
+    this.grid[r][c] = tile;
+    const spawn: SpawnInfo = { id: tile.id, value: tile.value, r, c, bonus: this.next.bonus };
+    this.lastSpawn = spawn;
+    this.lastMove = null;
+    this.next = this.drawNext();
+    return spawn;
   }
 
   isGameOver(): boolean {
-    if (this.getEmptyCells().length > 0) return false;
     const dirs: Direction[] = ['left', 'right', 'up', 'down'];
-    return !dirs.some(dir => this.canMove(dir));
+    return !dirs.some(d => this.canMove(d));
   }
 
-  private canMove(direction: Direction): boolean {
-    if (direction === 'left' || direction === 'right') {
-      for (let r = 0; r < 4; r++)
-        if (this.lineHasMerge(this.grid[r], direction === 'right')) return true;
-    } else {
-      for (let c = 0; c < 4; c++) {
-        const col = [this.grid[0][c], this.grid[1][c], this.grid[2][c], this.grid[3][c]];
-        if (this.lineHasMerge(col, direction === 'down')) return true;
-      }
-    }
-    return false;
-  }
-
-  private lineHasMerge(line: (Tile | null)[], reverse: boolean): boolean {
-    if (reverse) line = [...line].reverse();
-    const tiles = line.filter(t => t !== null) as Tile[];
-    for (let i = 0; i < tiles.length - 1; i++)
-      if (this.rules.canMerge(tiles[i].value, tiles[i + 1].value)) return true;
-    return false;
-  }
-
-  private serialize(): string {
-    return this.grid.map(row => row.map(t => t ? t.value : 0).join(',')).join('|');
+  serialize(): string {
+    return this.grid.map(row => row.map(t => (t ? t.value : 0)).join(',')).join('|');
   }
 }

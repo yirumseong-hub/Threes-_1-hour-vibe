@@ -1,7 +1,10 @@
 import Phaser from 'phaser';
 import { RankManager, RankEntry } from '../utils/RankManager';
+import { setupCamera } from '../ui/Camera';
+import { Background } from '../fx/Background';
+import { COLORS, FONT_UI, FONT_NUM } from '../ui/Theme';
 
-const FONT = "'Nunito', 'Arial Rounded MT Bold', Arial, sans-serif";
+const FONT = FONT_UI;
 
 const GOLD   = 0xffd700;
 const SILVER = 0xc0c0c0;
@@ -49,17 +52,18 @@ export class RankingScene extends Phaser.Scene {
   constructor() { super('RankingScene'); }
 
   create(): void {
-    const { width, height } = this.scale;
+    setupCamera(this);
+    const width = 540, height = 720;
 
     // 배경
-    this.add.rectangle(width / 2, height / 2, width, height, 0xede8e0);
+    new Background(this);
 
     // ── 뒤로 가기 화살표 ─────────────────────────────────────────
     const arrowBg = this.add.graphics().setPosition(32, 32).setDepth(5);
-    arrowBg.fillStyle(0xffffff, 0.88);
+    arrowBg.fillStyle(COLORS.panel, 1);
     arrowBg.fillRoundedRect(-22, -22, 44, 44, 11);
     const arrowTxt = this.add.text(32, 32, '←', {
-      fontSize: '22px', fontFamily: FONT, color: '#9b8e82', fontStyle: 'bold',
+      fontSize: '22px', fontFamily: FONT, color: COLORS.text,
     }).setOrigin(0.5).setDepth(6);
     const backZone = this.add.zone(32, 32, 44, 44).setDepth(7).setInteractive({ useHandCursor: true });
     backZone.on('pointerdown', () => {
@@ -73,7 +77,7 @@ export class RankingScene extends Phaser.Scene {
 
     // ── 제목 ────────────────────────────────────────────────────
     this.add.text(width / 2, 38, 'RANKING', {
-      fontSize: '26px', fontFamily: FONT, color: '#7a6e65', fontStyle: 'bold', letterSpacing: 4,
+      fontSize: '30px', fontFamily: FONT_NUM, color: '#ffffff', stroke: COLORS.accentHex, strokeThickness: 8, letterSpacing: 4,
     }).setOrigin(0.5);
 
     // ── 랭킹 데이터 로드 ─────────────────────────────────────────
@@ -81,7 +85,7 @@ export class RankingScene extends Phaser.Scene {
 
     if (top.length === 0) {
       this.add.text(width / 2, height / 2, '아직 기록이 없습니다.\n게임을 플레이해 보세요!', {
-        fontSize: '18px', fontFamily: FONT, color: '#9b8e82',
+        fontSize: '20px', fontFamily: FONT, color: COLORS.textDim,
         align: 'center', lineSpacing: 10,
       }).setOrigin(0.5);
     } else {
@@ -132,19 +136,19 @@ export class RankingScene extends Phaser.Scene {
         drawCrown(gfx, cx, crownY, PODIUM_COLORS[rankIdx], rankIdx === 0 ? 1.15 : 0.9);
 
         // 이름
-        this.add.text(cx, topY - 40, nameStr, {
+        this.add.text(cx, topY - 86, nameStr, {
           fontSize: rankIdx === 0 ? '16px' : '14px',
-          fontFamily: FONT, color: '#5e5550', fontStyle: 'bold',
+          fontFamily: FONT, color: COLORS.text,
         }).setOrigin(0.5).setDepth(2);
 
         // 점수
-        this.add.text(cx, topY - 20, String(entry.score), {
-          fontSize: rankIdx === 0 ? '14px' : '12px',
-          fontFamily: FONT, color: '#9b8e82', fontStyle: 'bold',
+        this.add.text(cx, topY - 64, String(entry.score), {
+          fontSize: rankIdx === 0 ? '17px' : '15px',
+          fontFamily: FONT_NUM, color: '#ffffff', stroke: '#0b0718', strokeThickness: 5,
         }).setOrigin(0.5).setDepth(2);
       } else {
         this.add.text(cx, topY - 30, '???', {
-          fontSize: '14px', fontFamily: FONT, color: '#c4b0a2', fontStyle: 'bold',
+          fontSize: '14px', fontFamily: FONT, color: COLORS.textDim,
         }).setOrigin(0.5).setDepth(2);
       }
     }
@@ -161,7 +165,7 @@ export class RankingScene extends Phaser.Scene {
 
     const listH = listCount * ROW_H + 8;
     const cardGfx = this.add.graphics().setDepth(1);
-    cardGfx.fillStyle(0xfaf6f0, 0.85);
+    cardGfx.fillStyle(COLORS.panel, 0.95);
     cardGfx.fillRoundedRect(20, startY, width - 40, listH, 14);
 
     for (let i = 3; i < top.length; i++) {
@@ -172,23 +176,23 @@ export class RankingScene extends Phaser.Scene {
       // 짝수 행 미세 음영
       if ((i - 3) % 2 === 1) {
         const rowGfx = this.add.graphics().setDepth(1);
-        rowGfx.fillStyle(0xede0d4, 0.35);
+        rowGfx.fillStyle(COLORS.panelEdge, 0.5);
         rowGfx.fillRoundedRect(20, startY + (i - 3) * ROW_H + 4, width - 40, ROW_H, 8);
       }
 
       // 순위
       this.add.text(50, rowY, String(rank), {
-        fontSize: '16px', fontFamily: FONT, color: '#c4b0a2', fontStyle: 'bold',
+        fontSize: '16px', fontFamily: FONT_NUM, color: COLORS.textDim,
       }).setOrigin(0.5).setDepth(2);
 
       // 이름
       this.add.text(90, rowY, this.truncate(entry.name, 10), {
-        fontSize: '16px', fontFamily: FONT, color: '#7a6e65', fontStyle: 'bold',
+        fontSize: '17px', fontFamily: FONT, color: COLORS.text,
       }).setOrigin(0, 0.5).setDepth(2);
 
       // 점수
       this.add.text(width - 36, rowY, String(entry.score), {
-        fontSize: '16px', fontFamily: FONT, color: '#f76c5e', fontStyle: 'bold',
+        fontSize: '17px', fontFamily: FONT_NUM, color: COLORS.accentHex,
       }).setOrigin(1, 0.5).setDepth(2);
     }
   }

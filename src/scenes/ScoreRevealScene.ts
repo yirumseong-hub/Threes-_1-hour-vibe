@@ -3,8 +3,12 @@ import { Grid } from '../systems/Board';
 import { BoardRenderer, TILE_SIZE, BOARD_SIZE, GAP } from '../ui/BoardRenderer';
 import { SaveManager } from '../utils/SaveManager';
 import { RankManager } from '../utils/RankManager';
+import { setupCamera } from '../ui/Camera';
+import { Background } from '../fx/Background';
+import { Sfx } from '../fx/Sfx';
+import { COLORS, FONT_NUM, FONT_UI, valueColor, lighten } from '../ui/Theme';
 
-const FONT = "'Nunito', 'Arial Rounded MT Bold', Arial, sans-serif";
+const FONT = FONT_UI;
 const CORNER_R = 14;
 const BTN_SQ   = 70;   // 아이콘 버튼 한 변
 
@@ -68,7 +72,7 @@ function makeSqBtn(
   scene: Phaser.Scene, cx: number, cy: number, sz: number,
   bgCol: number, hoverCol: number,
   iconFn: (g: Phaser.GameObjects.Graphics) => void,
-  onClick: () => void, depth = 14
+  onClick: () => void, depth = 24
 ): { bg: Phaser.GameObjects.Graphics; icon: Phaser.GameObjects.Graphics } {
   const bg = scene.add.graphics().setPosition(cx, cy).setDepth(depth).setAlpha(0);
   const drawBg = (c: number) => {
@@ -112,20 +116,24 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.runningTotal = 0;
   }
 
+  private sfx!: Sfx;
+
   create(): void {
-    const { width, height } = this.scale;
+    setupCamera(this);
+    const width = 540, height = 720;
     const bx = (width - BOARD_SIZE) / 2;
     const by = (height - BOARD_SIZE) / 2 + 50;
 
-    this.add.rectangle(width / 2, height / 2, width, height, 0xede8e0);
+    new Background(this);
+    this.sfx = new Sfx(this);
 
-    this.add.text(width / 2, by - 96, '결 과', {
-      fontSize: '20px', fontFamily: FONT, color: '#9b8e82', fontStyle: 'bold', letterSpacing: 4,
+    this.add.text(width / 2, by - 120, '결 과', {
+      fontSize: '22px', fontFamily: FONT, color: COLORS.textDim, letterSpacing: 4,
     }).setOrigin(0.5);
 
-    this.totalText = this.add.text(width / 2, by - 64, '합계: 0', {
-      fontSize: '26px', fontFamily: FONT, color: '#f76c5e', fontStyle: 'bold',
-    }).setOrigin(0.5);
+    this.totalText = this.add.text(width / 2, by - 70, '0', {
+      fontSize: '52px', fontFamily: FONT_NUM, color: '#ffffff', stroke: COLORS.accentHex, strokeThickness: 10,
+    }).setOrigin(0.5).setDepth(20);
 
     this.boardRenderer = new BoardRenderer(this, bx, by);
     this.boardRenderer.drawBackground();
@@ -143,9 +151,9 @@ export class ScoreRevealScene extends Phaser.Scene {
   }
 
   private playDefeatAnim(bx: number, by: number, onDone: () => void): void {
-    const { width, height } = this.scale;
+    const width = 540, height = 720;
 
-    const overlay = this.add.rectangle(width / 2, height / 2, width, height, 0x000000, 0).setDepth(8);
+    const overlay = this.add.rectangle(width / 2, height / 2, width * 1.4, height * 1.4, 0x05020d, 1).setAlpha(0).setDepth(18);
     this.tweens.add({ targets: overlay, alpha: 0.52, duration: 280 });
 
     this.time.delayedCall(200, () => {
@@ -154,7 +162,7 @@ export class ScoreRevealScene extends Phaser.Scene {
       maskGfx.fillRoundedRect(bx, by, BOARD_SIZE, BOARD_SIZE, 20);
       const mask = maskGfx.createGeometryMask();
 
-      const shine = this.add.graphics().setDepth(9);
+      const shine = this.add.graphics().setDepth(19);
       shine.fillStyle(0xffffff, 0.70);
       shine.fillRect(-70, -700, 110, 1400);
       shine.fillStyle(0xffffff, 0.25);
@@ -173,9 +181,10 @@ export class ScoreRevealScene extends Phaser.Scene {
 
     this.time.delayedCall(330, () => {
       const txt = this.add.text(width / 2, height / 2, '게임 오버', {
-        fontSize: '54px', fontFamily: FONT, color: '#ffffff', fontStyle: 'bold',
-        stroke: '#00000088', strokeThickness: 6,
-      }).setOrigin(0.5).setDepth(10).setAlpha(0).setScale(0.7);
+        fontSize: '60px', fontFamily: FONT, color: '#ffffff',
+        stroke: COLORS.accentHex, strokeThickness: 10,
+      }).setOrigin(0.5).setDepth(20).setAlpha(0).setScale(0.7);
+      this.sfx.play('impact', { volume: 0.6 });
 
       this.tweens.add({ targets: txt, alpha: 1, scale: 1, duration: 220, ease: 'Back.Out' });
 
@@ -198,31 +207,35 @@ export class ScoreRevealScene extends Phaser.Scene {
     const tx = bx + GAP + c * (TILE_SIZE + GAP) + TILE_SIZE / 2;
     const ty = by + GAP + r * (TILE_SIZE + GAP) + TILE_SIZE / 2;
 
-    const hl = this.add.graphics().setDepth(2);
+    const hl = this.add.graphics().setDepth(12);
     hl.fillStyle(0xffffff, 0.38);
     hl.fillRoundedRect(tx - TILE_SIZE / 2, ty - TILE_SIZE / 2, TILE_SIZE, TILE_SIZE, CORNER_R);
     this.tweens.add({ targets: hl, alpha: 0, duration: 380, onComplete: () => hl.destroy() });
 
+    const tileVal = this.grid[r][c]!.value;
     const scoreLabel = this.add.text(tx, ty - 8, `+${score}`, {
-      fontSize: '28px', fontFamily: FONT, color: '#ffffff',
-      fontStyle: 'bold', stroke: '#00000077', strokeThickness: 4,
-    }).setOrigin(0.5).setDepth(3).setAlpha(0);
+      fontSize: '30px', fontFamily: FONT_NUM, color: '#' + lighten(valueColor(tileVal), 0.45).toString(16).padStart(6, '0'),
+      stroke: '#0b0718', strokeThickness: 7,
+    }).setOrigin(0.5).setDepth(13).setAlpha(0);
+    this.sfx.merge(Math.min(idx, 12), 0.45);
+    const spr = this.boardRenderer.getSprite(this.grid[r][c]!.id);
+    if (spr) this.tweens.add({ targets: spr.container, scale: 1.15, duration: 90, yoyo: true, ease: 'Quad.Out' });
 
     this.tweens.add({ targets: scoreLabel, y: ty - 62, alpha: 1, duration: 170, ease: 'Sine.easeOut' });
     this.tweens.add({ targets: scoreLabel, alpha: 0, delay: 300, duration: 180, onComplete: () => scoreLabel.destroy() });
 
     this.runningTotal += score;
     const snap = this.runningTotal;
-    this.time.delayedCall(170, () => {
-      this.totalText.setText(`합계: ${snap}`);
+    this.time.delayedCall(Math.min(170, Math.max(80, 340 - idx * 28) * 0.5), () => {
+      this.totalText.setText(String(snap)); this.sfx.tick();
       this.tweens.add({ targets: this.totalText, scaleX: 1.18, scaleY: 1.18, duration: 80, yoyo: true, ease: 'Sine.easeOut' });
     });
 
-    this.time.delayedCall(370, () => this.revealNext(tiles, idx + 1, bx, by));
+    this.time.delayedCall(Math.max(110, 340 - idx * 28), () => this.revealNext(tiles, idx + 1, bx, by));
   }
 
   private showResult(): void {
-    const { width, height } = this.scale;
+    const width = 540, height = 720;
     const cx = width / 2, cy = height / 2;
 
     const save = new SaveManager();
@@ -235,29 +248,30 @@ export class ScoreRevealScene extends Phaser.Scene {
     RankManager.submit(playerName, this.runningTotal);
 
     // 오버레이
-    const overlay = this.add.rectangle(cx, cy, width, height, 0x000000, 0).setDepth(12);
-    this.tweens.add({ targets: overlay, alpha: 0.60, duration: 280 });
+    const overlay = this.add.rectangle(cx, cy, width * 1.4, height * 1.4, 0x05020d, 1).setAlpha(0).setDepth(22);
+    this.tweens.add({ targets: overlay, alpha: 0.75, duration: 280 });
+    if (isNewBest) { this.sfx.play('record', { volume: 0.6 }); this.sfx.play('fanfare', { volume: 0.5 }); } else this.sfx.play('whoosh', { volume: 0.35 });
 
     // 패널
     const PW = 420, PH = 310;
-    const panelGfx = this.add.graphics().setDepth(13).setAlpha(0);
-    panelGfx.fillStyle(0xfaf6f0, 1);
+    const panelGfx = this.add.graphics().setDepth(23).setAlpha(0);
+    panelGfx.fillStyle(COLORS.panelEdge, 1);
+    panelGfx.fillRoundedRect(cx - PW / 2, cy - PH / 2 + 6, PW, PH, 26);
+    panelGfx.fillStyle(COLORS.panel, 1);
     panelGfx.fillRoundedRect(cx - PW / 2, cy - PH / 2, PW, PH, 26);
-    panelGfx.lineStyle(2, 0xe8ddd4, 1);
-    panelGfx.strokeRoundedRect(cx - PW / 2, cy - PH / 2, PW, PH, 26);
 
     const labelScore = this.add.text(cx, cy - 104, '최종 점수', {
-      fontSize: '14px', fontFamily: FONT, color: '#9b8e82', letterSpacing: 3,
-    }).setOrigin(0.5).setDepth(14).setAlpha(0);
+      fontSize: '17px', fontFamily: FONT, color: COLORS.textDim, letterSpacing: 3,
+    }).setOrigin(0.5).setDepth(24).setAlpha(0);
 
-    const numScore = this.add.text(cx, cy - 60, String(this.runningTotal), {
-      fontSize: '56px', fontFamily: FONT, color: '#f76c5e', fontStyle: 'bold',
-    }).setOrigin(0.5).setDepth(14).setAlpha(0);
+    const numScore = this.add.text(cx, cy - 58, String(this.runningTotal), {
+      fontSize: '62px', fontFamily: FONT_NUM, color: '#ffffff', stroke: COLORS.accentHex, strokeThickness: 10,
+    }).setOrigin(0.5).setDepth(24).setAlpha(0);
 
     const bestLabel = this.add.text(cx, cy + 12, isNewBest ? '최고 점수 갱신!' : `최고 점수: ${best}`, {
-      fontSize: '19px', fontFamily: FONT,
-      color: isNewBest ? '#f5c840' : '#9b8e82', fontStyle: 'bold',
-    }).setOrigin(0.5).setDepth(14).setAlpha(0);
+      fontSize: '21px', fontFamily: FONT,
+      color: isNewBest ? COLORS.goldHex : COLORS.textDim,
+    }).setOrigin(0.5).setDepth(24).setAlpha(0);
 
     // ── 정사각형 아이콘 버튼 (↺ 재시작 / ⌂ 메인) ─────────────────
     const SQ  = BTN_SQ, GAP_B = 20;
@@ -266,13 +280,13 @@ export class ScoreRevealScene extends Phaser.Scene {
     const rCx  = cx + SQ / 2 + GAP_B / 2;
 
     const { bg: rBg, icon: rIcon } = makeSqBtn(
-      this, lCx, btnY, SQ, 0xf76c5e, 0xe04a2a,
+      this, lCx, btnY, SQ, COLORS.accent, 0xd13358,
       g => drawRefreshIcon(g, SQ),
       () => this.scene.start('GameScene')
     );
 
     const { bg: mBg, icon: mIcon } = makeSqBtn(
-      this, rCx, btnY, SQ, 0x7a6e65, 0x5e5550,
+      this, rCx, btnY, SQ, COLORS.panelEdge, 0x4a3b82,
       g => drawHomeIcon(g, SQ),
       () => this.scene.start('MenuScene')
     );

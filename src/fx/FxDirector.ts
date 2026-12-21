@@ -1,0 +1,409 @@
+import Phaser from 'phaser';
+import { Sfx } from './Sfx';
+import { Tier, tierOf, valueColor, lighten, FONT_NUM, FONT_UI, VIEW_W, VIEW_H, RENDER_SCALE } from '../ui/Theme';
+import { Settings, FxLevel } from '../utils/SettingsManager';
+
+export const FX_TEXTURES = [
+  'circle_02', 'circle_05', 'light_01', 'magic_03', 'star_06', 'star_07', 'star_09',
+  'spark_02', 'smoke_07', 'trace_01', 'twirl_01',
+] as const;
+
+export function preloadFx(scene: Phaser.Scene): void {
+  for (const k of FX_TEXTURES) scene.load.image(`fx-${k}`, `assets/fx/${k}.png`);
+}
+
+const LEVEL = {
+  low: { particles: 0.35, shake: 0.25, flash: false, zoom: 0.4, beams: false, slowmo: false },
+  normal: { particles: 1, shake: 1, flash: true, zoom: 1, beams: true, slowmo: true },
+  max: { particles: 1.7, shake: 1.45, flash: true, zoom: 1.35, beams: true, slowmo: true },
+} as const;
+
+export interface MergeFxInput {
+  x: number; y: number;
+  value: number;
+  row: number; col: number;
+  chain: number;          // 연속 합체 단계 (음높이)
+  firstTime: boolean;     // 처음 만든 숫자인가
+  target?: Phaser.GameObjects.Container;
+}
+
+export interface BoardGeom {
+  left: number; top: number; size: number;
+  cellX: (c: number) => number; cellY: (r: number) => number;
+}
+
+/**
+ * 연출 총괄. 티어가 올라갈수록 채널이 '추가'된다 (주스 스택).
+ *  T0 스쿼시 + 먼지          T1 + 링 웨이브 + 미세 셰이크 + 점수 팝
+ *  T2 + 히트스톱 + 스파크     T3 + 충격파 + 플래시 + 줌 펀치 + 색수차 고스트
+ *  T4 + 빛기둥 + 슬로모 + 배경 펄스 + 번개 + 컷인      T5 + 십자 히어로 빔 + 갓레이 + 파티클 폭주
+ */
+export class FxDirector {
+  private scene: Phaser.Scene;
+  readonly sfx: Sfx;
+  private geom: BoardGeom;
+  private emitters: Record<string, Phaser.GameObjects.Particles.ParticleEmitter> = {};
+  private flashTimes: number[] = [];
+  private stopUntil = 0;
+  private baseZoom = RENDER_SCALE;
+  private zoomProxy = { z: 1 };
+  private layer: Phaser.GameObjects.Layer;
+  private top: Phaser.GameObjects.Layer;
+  onBackgroundPulse?: (color: number, strength: number) => void;
+
+  constructor(scene: Phaser.Scene, sfx: Sfx, geom: BoardGeom) {
+    this.scene = scene;
+    this.sfx = sfx;
+    this.geom = geom;
+    this.layer = scene.add.layer().setDepth(40);
+    this.top = scene.add.layer().setDepth(80);
+    this.makeEmitters();
+    scene.events.on(Phaser.Scenes.Events.UPDATE, this.tickStop);
+    scene.events.once(Phaser.Scenes.Events.SHUTDOWN, () => { scene.events.off(Phaser.Scenes.Events.UPDATE, this.tickStop); this.stopUntil = 0; this.fades = []; });
+  }
+
+  get level(): FxLevel { return Settings.fxLevel; }
+  private get L() { return LEVEL[this.level]; }
+
+  // ── 파티클 ───────────────────────────────────────────────────
+
+  private makeEmitters(): void {
+    const mk = (name: string, tex: string, cfg: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig) => {
+      const e = this.scene.add.particles(0, 0, `fx-${tex}`, { emitting: false, blendMode: 'ADD', ...cfg });
+      this.layer.add(e);
+      this.emitters[name] = e;
+    };
+    mk('dust', 'circle_05', { speed: { min: 40, max: 140 }, scale: { start: 0.35, end: 0 }, lifespan: { min: 250, max: 450 }, alpha: { start: 0.7, end: 0 } });
+    mk('spark', 'star_07', { speed: { min: 160, max: 520 }, scale: { start: 0.5, end: 0 }, lifespan: { min: 300, max: 700 }, rotate: { min: 0, max: 360 }, gravityY: 400 });
+    mk('star', 'star_06', { speed: { min: 60, max: 300 }, scale: { start: 0.6, end: 0 }, lifespan: { min: 500, max: 1100 }, rotate: { start: 0, end: 180 } });
+    mk('ember', 'circle_05', { speed: { min: 200, max: 900 }, scale: { start: 0.22, end: 0 }, lifespan: { min: 500, max: 1400 }, gravityY: 600, alpha: { start: 1, end: 0 } });
+    mk('bolt', 'spark_02', { speed: { min: 0, max: 40 }, scale: { min: 0.3, max: 0.7 }, lifespan: { min: 120, max: 260 }, rotate: { min: 0, max: 360 }, alpha: { start: 1, end: 0 } });
+    mk('smoke', 'smoke_07', { speed: { min: 20, max: 90 }, scale: { start: 0.4, end: 1.2 }, lifespan: { min: 600, max: 1000 }, alpha: { start: 0.25, end: 0 }, rotate: { min: 0, max: 360 }, blendMode: 'NORMAL' });
+    mk('confetti', 'circle_05', { speed: { min: 300, max: 1000 }, angle: { min: 200, max: 340 }, scale: { start: 0.25, end: 0.12 }, lifespan: { min: 1200, max: 2200 }, gravityY: 900, blendMode: 'NORMAL' });
+  }
+
+  private burst(name: string, n: number, x: number, y: number, tint?: number | number[]): void {
+    const e = this.emitters[name];
+    if (!e) return;
+    const count = Math.max(1, Math.round(n * this.L.particles));
+    if (Array.isArray(tint)) {
+      const per = Math.ceil(count / tint.length);
+      for (const t of tint) { e.particleTint = t; e.explode(per, x, y); }
+    } else {
+      e.particleTint = tint ?? 0xffffff;
+      e.explode(count, x, y);
+    }
+  }
+
+  // ── 시간 조작 ────────────────────────────────────────────────
+
+  /** 게임 루프 시각 (실시간과 같은 흐름, 히트스톱·슬로모에 영향받지 않음) */
+  private now(): number { return this.scene.game.loop.time; }
+
+  /** 히트스톱(scale≈0) / 슬로모(scale<1). 루프 시각 기준으로 복구한다. */
+  timeStop(ms: number, scale = 0.02): void {
+    if (ms <= 0) return;
+    const until = this.now() + ms;
+    this.stopUntil = Math.max(this.stopUntil, until);
+    this.applyTimeScale(Math.min(scale, this.scene.tweens.timeScale));
+  }
+  private applyTimeScale(s: number): void {
+    this.scene.tweens.timeScale = s;
+    this.scene.time.timeScale = s;
+    for (const e of Object.values(this.emitters)) e.timeScale = s;
+  }
+  /** 히트스톱·슬로모와 무관하게 실시간으로 사라지는 오브젝트 (플래시 지속시간 보장 = 광과민 안전) */
+  private fades: { obj: Phaser.GameObjects.Graphics | Phaser.GameObjects.Rectangle; t0: number; dur: number; a0: number }[] = [];
+  private realtimeFade(obj: Phaser.GameObjects.Graphics | Phaser.GameObjects.Rectangle, dur: number): void {
+    this.fades.push({ obj, t0: this.now(), dur, a0: obj.alpha });
+  }
+  private tickStop = (): void => {
+    if (this.stopUntil && this.now() >= this.stopUntil) this.clearStop();
+    if (this.fades.length) {
+      const now = this.now();
+      this.fades = this.fades.filter(f => {
+        if (!f.obj.active) return false;
+        const k = (now - f.t0) / f.dur;
+        if (k >= 1) { f.obj.destroy(); return false; }
+        f.obj.setAlpha(f.a0 * (1 - k) * (1 - k));
+        return true;
+      });
+    }
+  };
+  private clearStop(): void {
+    this.stopUntil = 0;
+    if (this.scene.sys.isActive()) this.applyTimeScale(1);
+  }
+
+  // ── 화면 채널 ────────────────────────────────────────────────
+
+  shake(px: number, ms: number): void {
+    const p = px * this.L.shake;
+    if (p < 0.5) return;
+    this.scene.cameras.main.shake(ms, p / (VIEW_W), true);
+  }
+
+  /** 접근성: 화면 전체 번쩍임은 초당 3회 이하, '약하게'에서는 끔 */
+  flash(alpha: number, color = 0xffffff, ms = 180): void {
+    if (!this.L.flash) return;
+    const now = this.now();
+    this.flashTimes = this.flashTimes.filter(t => now - t < 1000);
+    if (this.flashTimes.length >= 3) return;
+    this.flashTimes.push(now);
+    const r = this.scene.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W * 1.4, VIEW_H * 1.4, color, 1).setBlendMode('ADD').setAlpha(alpha);
+    this.top.add(r);
+    this.realtimeFade(r, ms);
+  }
+
+  zoomPunch(amount: number, ms = 220): void {
+    const cam = this.scene.cameras.main;
+    const a = amount * this.L.zoom;
+    this.scene.tweens.killTweensOf(this.zoomProxy);
+    this.zoomProxy.z = 1 + a;
+    cam.setZoom(this.baseZoom * this.zoomProxy.z);
+    this.scene.tweens.add({
+      targets: this.zoomProxy, z: 1, duration: ms, ease: 'Expo.Out',
+      onUpdate: () => cam.setZoom(this.baseZoom * this.zoomProxy.z),
+    });
+  }
+
+  /** 이동 방향으로 보드를 살짝 밀었다 되돌리는 반동 */
+  nudge(target: Phaser.GameObjects.Container, dx: number, dy: number): void {
+    this.scene.tweens.killTweensOf(target);
+    target.setPosition(0, 0);
+    this.scene.tweens.add({ targets: target, x: dx * 4, y: dy * 4, duration: 55, yoyo: true, ease: 'Quad.Out' });
+  }
+
+  /** 막힌 방향으로 밀었을 때: 보드가 그 축으로 짧게 떨린다 */
+  blocked(target: Phaser.GameObjects.Container, dx: number, dy: number): void {
+    this.scene.tweens.killTweensOf(target);
+    target.setPosition(0, 0);
+    this.scene.tweens.add({ targets: target, x: dx * 7, y: dy * 7, duration: 45, yoyo: true, repeat: 1, ease: 'Sine.InOut', onComplete: () => target.setPosition(0, 0) });
+    this.sfx.play('blocked', { volume: 0.25 });
+  }
+
+  private ring(x: number, y: number, color: number, toScale: number, ms: number, tex = 'circle_02', alpha = 0.9): void {
+    const img = this.scene.add.image(x, y, `fx-${tex}`).setTint(color).setBlendMode('ADD').setScale(0.2).setAlpha(alpha);
+    this.layer.add(img);
+    this.scene.tweens.add({ targets: img, scale: toScale, alpha: 0, duration: ms, ease: 'Cubic.Out', onComplete: () => img.destroy() });
+  }
+
+  floatText(x: number, y: number, text: string, color: string, size = 26, rise = 52): void {
+    const t = this.scene.add.text(x, y, text, {
+      fontFamily: FONT_NUM, fontSize: `${size}px`, color, stroke: '#1a1033', strokeThickness: 6,
+    }).setOrigin(0.5).setScale(0.4);
+    this.top.add(t);
+    this.scene.tweens.add({ targets: t, scale: 1, duration: 160, ease: 'Back.Out' });
+    this.scene.tweens.add({ targets: t, y: y - rise, alpha: 0, delay: 260, duration: 420, ease: 'Quad.In', onComplete: () => t.destroy() });
+  }
+
+  // ── 합체 ─────────────────────────────────────────────────────
+
+  merge(m: MergeFxInput, score: number): void {
+    const tier = tierOf(m.value);
+    const col = valueColor(m.value);
+    const light = lighten(col, 0.35);
+    const { x, y } = m;
+    const full = m.firstTime;           // 첫 도달 = 풀 연출, 반복 = 단축판
+
+    // 공통: 타일 펀치 스케일 (티어가 높을수록 크게)
+    if (m.target) {
+      const k = 1.2 + tier * 0.05;
+      this.tileFlash(m.target, tier);
+      this.scene.tweens.add({ targets: m.target, scaleX: k, scaleY: 2 - k, duration: 70, yoyo: true, ease: 'Quad.Out' });
+    }
+    this.sfx.merge(m.chain, 0.55 + tier * 0.05);
+
+    // T0: 먼지 + 작은 링
+    this.burst('dust', 10 + tier * 3, x, y, [light, 0xffffff]);
+    this.ring(x, y, light, 1.0 + tier * 0.3, 300 + tier * 40, 'circle_02', 0.55 + tier * 0.12);
+    if (tier === 0) return;
+
+    // T1: 점수 팝 + 미세 셰이크 + 반짝이
+    this.burst('star', 3 + tier * 2, x, y, [col, 0xffffff]);
+    this.floatText(x, y - (tier >= 3 ? 64 : 34), `+${score}`, '#' + light.toString(16).padStart(6, '0'), 26 + Math.min(tier, 3) * 3, tier >= 3 ? 30 : 52);
+    this.shake(1.5 + tier, 90 + tier * 30);
+    if (tier === 1) return;
+
+    // T2: 히트스톱 + 스파크
+    this.timeStop(40 + tier * 12);
+    this.burst('spark', 10 + tier * 5, x, y, [col, light, 0xffffff]);
+    this.sfx.play('sparkle', { volume: 0.35, detune: tier * 100 });
+    if (tier === 2) return;
+
+    // T3: 충격파 + 플래시 + 줌 펀치 + 색수차 고스트 + 저음
+    this.ring(x, y, 0xffffff, 6, 420, 'circle_02', 0.7);
+    this.ring(x, y, col, 3.2, 600, 'light_01', 0.8);
+    this.flash(0.16 + (tier - 3) * 0.06);
+    this.zoomPunch(0.03 + (tier - 3) * 0.015);
+    this.ghost(m);
+    this.burst('star', 8 + tier * 3, x, y, [col, 0xffffff]);
+    this.sfx.play('impact', { volume: 0.6 });
+    this.sfx.boom(0.6 + (tier - 3) * 0.2);
+    if (tier === 3) return;
+
+    // T4 (384–768): 뇌절 입문
+    const beams = this.L.beams && (tier >= 5 || this.level === 'max');
+    if (!beams) this.onBackgroundPulse?.(col, full ? 1 : 0.6);
+    this.pillar(x, y, col);
+    this.burst('bolt', 10, x, y, [light, 0xffffff]);
+    this.burst('ember', 40, x, y, [col, light, 0xffffff]);
+    this.burst('smoke', 6, x, y, col);
+    this.shake(14, 380);
+    if (this.L.slowmo && full) this.timeStop(260, 0.3);
+    this.sfx.play('whoosh', { volume: 0.4 });
+    if (full || this.level === 'max') this.cutIn(m.value, full, tier);
+    if (tier === 4 && !(this.level === 'max')) return;
+
+    // T5 (1536+) — 또는 '뇌절' 설정에서는 T4부터: 히어로 빔 + 갓레이 + 파티클 폭주
+    if (!this.L.beams) return;
+    this.heroBeams(m, col);
+    this.godRays(x, y, col, tier === 5 ? 1.0 : 0.6);
+    if (tier === 5) {
+      this.burst('ember', 120, x, y, [col, light, 0xffffff, 0xff5e8a, 0x4cc9f0]);
+      this.burst('confetti', 60, VIEW_W * 0.2, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
+      this.burst('confetti', 60, VIEW_W * 0.8, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
+      this.shake(22, 700);
+      this.sfx.chord(130.8, [0, 7, 12, 16, 19, 24], 1.8, 0.1);
+      this.sfx.play('shimmer', { volume: 0.5 });
+      this.sfx.play('fanfare', { volume: 0.5 });
+    }
+  }
+
+  /** 합체 순간 타일 윗면이 하얗게 번쩍 (타일 국소: 화면 플래시 제한과 무관) */
+  private tileFlash(target: Phaser.GameObjects.Container, tier: Tier): void {
+    const f = this.scene.add.graphics().setBlendMode('ADD');
+    f.fillStyle(0xffffff, tier >= 4 ? 0.55 : 0.85); f.fillRoundedRect(-50, -50, 100, 100, 16);
+    target.add(f);
+    this.realtimeFade(f, Math.min(170, 110 + tier * 15));
+  }
+
+  /** 색수차 흉내: 붉은/푸른 잔상이 좌우로 벌어졌다 사라짐 */
+  private ghost(m: MergeFxInput): void {
+    for (const [dx, tint] of [[-7, 0xff3355], [7, 0x33ccff]] as const) {
+      const g = this.scene.add.image(m.x, m.y, `fx-light_01`).setTint(tint).setBlendMode('ADD').setScale(0.55).setAlpha(0.7);
+      this.layer.add(g);
+      this.scene.tweens.add({ targets: g, x: m.x + dx * 3, alpha: 0, duration: 200, ease: 'Quad.Out', onComplete: () => g.destroy() });
+    }
+  }
+
+  /** 빛기둥: 타일에서 위로 솟는 광선 */
+  private pillar(x: number, y: number, col: number): void {
+    const p = this.scene.add.image(x, y, 'fx-trace_01').setOrigin(0.5, 1).setTint(col).setBlendMode('ADD')
+      .setDisplaySize(140, 20).setAlpha(1);
+    const core = this.scene.add.image(x, y, 'fx-trace_01').setOrigin(0.5, 1).setTint(0xffffff).setBlendMode('ADD')
+      .setDisplaySize(50, 20).setAlpha(1);
+    this.layer.add([p, core]);
+    this.scene.tweens.add({ targets: [p, core], displayHeight: y + 120, duration: 140, ease: 'Expo.Out' });
+    this.scene.tweens.add({ targets: [p, core], alpha: 0, scaleX: 0.01, delay: 260, duration: 420, ease: 'Quad.In', onComplete: () => { p.destroy(); core.destroy(); } });
+  }
+
+  /** 십자 히어로 빔: 타일의 행과 열을 관통하는 광선 + 번개 */
+  private heroBeams(m: MergeFxInput, col: number): void {
+    const { left, top, size } = this.geom;
+    const thick = 60;
+    // 세계를 어둡게 → 빔만 빛난다 (필살기 연출 문법)
+    const dim = this.scene.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W * 1.5, VIEW_H * 1.5, 0x05020d, 0).setDepth(35);
+    this.scene.tweens.add({ targets: dim, fillAlpha: 0.62, duration: 90, ease: 'Quad.Out' });
+    this.scene.tweens.add({ targets: dim, fillAlpha: 0, delay: 1150, duration: 450, onComplete: () => dim.destroy() });
+    if (m.target) {
+      // 주인공 타일은 어둠 위로 끌어올린다
+      // (보드 컨테이너는 원점에 있으므로 로컬 좌표 = 월드 좌표, 이동 트윈도 그대로 유효)
+      const t = m.target, parent = t.parentContainer, depth = t.depth;
+      parent?.remove(t);
+      this.scene.add.existing(t);
+      t.setDepth(36);
+      this.scene.time.delayedCall(1550, () => {
+        if (!t.active) return;
+        t.setDepth(depth);
+        if (parent && parent.active) { this.scene.children.remove(t); parent.add(t); }
+      });
+    }
+    const mk = (horizontal: boolean, tint: number, w: number) => {
+      const img = this.scene.add.image(m.x, m.y, 'fx-trace_01').setTint(tint).setBlendMode('ADD');
+      if (horizontal) img.setAngle(90);
+      img.setDisplaySize(1, VIEW_H * 1.6); // trace는 세로 텍스처: 회전 후 높이가 빔 길이
+      img.displayWidth = 1;
+      this.layer.add(img);
+      this.scene.tweens.add({ targets: img, displayWidth: w, duration: 90, ease: 'Expo.Out' });
+      // 굵기 진동(밝기 깜빡임 아님 → 광과민 안전)
+      this.scene.tweens.add({ targets: img, displayWidth: w * 0.8, duration: 200, yoyo: true, repeat: 2, delay: 90, ease: 'Sine.InOut' });
+      this.scene.tweens.add({ targets: img, displayWidth: 0, alpha: 0, delay: 1100, duration: 300, ease: 'Quad.In', onComplete: () => img.destroy() });
+      return img;
+    };
+    for (const h of [true, false]) { mk(h, col, thick * 1.6); mk(h, 0xffffff, thick * 0.5); }
+    // 빔을 따라 번개
+    for (let i = 0; i < 4; i++) {
+      const bx = left + (i + 0.5) * (size / 4), by = top + (i + 0.5) * (size / 4);
+      this.scene.time.delayedCall(60 + i * 50, () => {
+        this.burst('bolt', 3, bx, m.y, [0xffffff, lighten(col, 0.4)]);
+        this.burst('bolt', 3, m.x, by, [0xffffff, lighten(col, 0.4)]);
+      });
+    }
+    this.sfx.riser(0.35, 0.18);
+    this.scene.time.delayedCall(120, () => { this.sfx.boom(1.2); this.flash(0.12, 0xffffff, 200); this.zoomPunch(0.05, 380); });
+  }
+
+  /** 회전하는 갓레이 */
+  private godRays(x: number, y: number, col: number, k: number): void {
+    const a = this.scene.add.image(x, y, 'fx-magic_03').setTint(col).setBlendMode('ADD').setScale(0.2).setAlpha(0.6);
+    const b = this.scene.add.image(x, y, 'fx-star_09').setTint(0xffffff).setBlendMode('ADD').setScale(0.2).setAlpha(0.8);
+    const c = this.scene.add.image(x, y, 'fx-twirl_01').setTint(lighten(col, 0.3)).setBlendMode('ADD').setScale(0.3).setAlpha(0.45);
+    this.layer.add([c, a, b]);
+    this.scene.tweens.add({ targets: a, scale: 4.5 * k, angle: 90, duration: 1300, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: b, scale: 3.2 * k, angle: -60, duration: 1300, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: c, scale: 3.8 * k, angle: 360, duration: 1500, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: [a, b, c], alpha: 0, delay: 700, duration: 700, onComplete: () => { a.destroy(); b.destroy(); c.destroy(); } });
+  }
+
+  /** 컷인 배너: 기울어진 띠가 가로질러 들어오고 숫자가 도장처럼 찍힌다 */
+  cutIn(value: number, firstTime: boolean, tier: Tier): void {
+    const col = valueColor(value);
+    const cy = VIEW_H * 0.17;
+    const band = this.scene.add.graphics();
+    band.fillStyle(0x0b0718, 0.92);
+    band.fillPoints([{ x: -80, y: cy - 46 }, { x: VIEW_W + 80, y: cy - 62 }, { x: VIEW_W + 80, y: cy + 46 }, { x: -80, y: cy + 62 }], true);
+    band.fillStyle(col, 1);
+    band.fillPoints([{ x: -80, y: cy + 54 }, { x: VIEW_W + 80, y: cy + 38 }, { x: VIEW_W + 80, y: cy + 46 }, { x: -80, y: cy + 62 }], true);
+    band.fillPoints([{ x: -80, y: cy - 46 }, { x: VIEW_W + 80, y: cy - 62 }, { x: VIEW_W + 80, y: cy - 54 }, { x: -80, y: cy - 38 }], true);
+    band.x = -VIEW_W * 1.3;
+
+    const big = this.scene.add.text(VIEW_W / 2, cy - 4, String(value), {
+      fontFamily: FONT_NUM, fontSize: '74px', color: '#ffffff', stroke: '#' + col.toString(16).padStart(6, '0'), strokeThickness: 10,
+    }).setOrigin(0.5).setAngle(-2).setScale(3).setAlpha(0);
+    const label = tier >= 5 ? 'LEGENDARY' : tier >= 4 ? 'EPIC' : 'GREAT';
+    const sub = this.scene.add.text(VIEW_W / 2, cy + 30, firstTime ? `${label} · 첫 달성!` : label, {
+      fontFamily: FONT_UI, fontSize: '20px', color: '#' + lighten(col, 0.5).toString(16).padStart(6, '0'),
+    }).setOrigin(0.5).setAngle(-2).setAlpha(0);
+    this.top.add([band, big, sub]);
+
+    this.scene.tweens.add({ targets: band, x: 0, duration: 180, ease: 'Expo.Out' });
+    this.scene.tweens.add({
+      targets: big, scale: 1, alpha: 1, delay: 120, duration: 200, ease: 'Back.Out',
+      onStart: () => { this.sfx.play('impact', { volume: 0.7 }); this.shake(8, 150); },
+    });
+    this.scene.tweens.add({ targets: sub, alpha: 1, y: cy + 36, delay: 260, duration: 200 });
+    const hold = firstTime ? 1100 : 650;
+    this.scene.tweens.add({
+      targets: [band, big, sub], x: `+=${VIEW_W * 1.3}`, alpha: 0, delay: hold, duration: 260, ease: 'Expo.In',
+      onComplete: () => { band.destroy(); big.destroy(); sub.destroy(); },
+    });
+    if (firstTime) this.sfx.play('record', { volume: 0.55 });
+  }
+
+  /** 한 번의 이동에서 합체가 여러 번: 콤보 표시 */
+  combo(count: number, x: number, y: number): void {
+    if (count < 2) return;
+    const colors = ['#ffd166', '#ff9f1c', '#ff5e8a', '#9b5cff', '#4cc9f0'];
+    this.floatText(x, y, `COMBO ×${count}`, colors[Math.min(count - 2, colors.length - 1)], 26 + count * 3, 40);
+    this.shake(2 + count * 1.5, 160);
+    if (count >= 3) this.burst('star', 6 * count, x, y, [0xffd166, 0xffffff]);
+  }
+
+  /** 첫 기록 달성(최고 타일 갱신) 시 화면 아래에서 폭죽 */
+  celebrate(): void {
+    const cols = [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e];
+    this.burst('confetti', 40, VIEW_W * 0.15, VIEW_H + 20, cols);
+    this.burst('confetti', 40, VIEW_W * 0.85, VIEW_H + 20, cols);
+  }
+}

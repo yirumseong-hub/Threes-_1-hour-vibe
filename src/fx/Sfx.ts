@@ -1,0 +1,135 @@
+import Phaser from 'phaser';
+import { Settings } from '../utils/SettingsManager';
+
+/** 샘플(Kenney CC0) + Web Audio 합성 레이어 */
+export const SFX_KEYS = ['slide', 'merge', 'sparkle', 'shimmer', 'impact', 'record', 'whoosh', 'blocked', 'tick', 'click', 'fanfare'] as const;
+export type SfxKey = typeof SFX_KEYS[number];
+
+export function preloadSfx(scene: Phaser.Scene): void {
+  for (const k of SFX_KEYS) scene.load.audio(`sfx-${k}`, `assets/sfx/${k}.mp3`);
+}
+
+// 펜타토닉: 연쇄가 이어질수록 음이 계단식으로 올라간다
+const PENTA = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28, 31];
+
+export class Sfx {
+  private scene: Phaser.Scene;
+  private ctx: AudioContext | null = null;
+  private master: GainNode | null = null;
+  private lastTick = 0;
+
+  constructor(scene: Phaser.Scene) {
+    this.scene = scene;
+    const sm = scene.sound as Phaser.Sound.WebAudioSoundManager;
+    if ('context' in sm && sm.context) {
+      this.ctx = sm.context;
+      this.master = this.ctx.createGain();
+      this.master.gain.value = 0.55;
+      this.master.connect(sm.destination ?? this.ctx.destination);
+    }
+    scene.sound.mute = Settings.muted;
+  }
+
+  get muted(): boolean { return this.scene.sound.mute; }
+  setMuted(m: boolean): void { this.scene.sound.mute = m; Settings.muted = m; }
+
+  play(key: SfxKey, opts: { volume?: number; detune?: number; rate?: number } = {}): void {
+    if (this.muted) return;
+    const full = `sfx-${key}`;
+    if (!this.scene.cache.audio.exists(full)) return;
+    try {
+      this.scene.sound.play(full, { volume: opts.volume ?? 0.6, detune: opts.detune ?? 0, rate: opts.rate ?? 1 });
+    } catch { /* 오디오 잠김 등 무시 */ }
+  }
+
+  /** 합체음: 연쇄 단계로 음높이 상승 */
+  merge(chainStep: number, volume = 0.7): void {
+    const semis = PENTA[Math.min(chainStep, PENTA.length - 1)];
+    this.play('merge', { detune: semis * 100 - 200, volume });
+  }
+
+  tick(): void {
+    const now = performance.now();
+    if (now - this.lastTick < 45) return;
+    this.lastTick = now;
+    this.play('tick', { volume: 0.18, detune: Math.random() * 200 });
+  }
+
+  // ── 합성 레이어 ──────────────────────────────────────────────
+
+  private ready(): boolean {
+    if (!this.ctx || !this.master || this.muted) return false;
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => undefined);
+    return true;
+  }
+
+  /** 저음 쿵: 피치가 떨어지는 사인 + 짧은 노이즈 클릭 */
+  boom(strength = 1): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(140, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.35);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.9 * strength, t + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    o.connect(g).connect(this.master!);
+    o.start(t); o.stop(t + 0.55);
+    this.noiseBurst(0.06, 2500, 0.35 * strength);
+  }
+
+  private noiseBuffer(): AudioBuffer {
+    const ctx = this.ctx!;
+    const b = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+    const d = b.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+    return b;
+  }
+  private _noise: AudioBuffer | null = null;
+
+  private noiseBurst(dur: number, freq: number, vol: number): void {
+    const ctx = this.ctx!, t = ctx.currentTime;
+    this._noise ??= this.noiseBuffer();
+    const s = ctx.createBufferSource(); s.buffer = this._noise;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = freq; f.Q.value = 0.8;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(this.master!);
+    s.start(t); s.stop(t + dur + 0.02);
+  }
+
+  /** 상승하는 노이즈 스윕 (빔/컷인 직전) */
+  riser(dur = 0.5, vol = 0.25): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    this._noise ??= this.noiseBuffer();
+    const s = ctx.createBufferSource(); s.buffer = this._noise; s.loop = true;
+    const f = ctx.createBiquadFilter(); f.type = 'bandpass'; f.Q.value = 3;
+    f.frequency.setValueAtTime(300, t); f.frequency.exponentialRampToValueAtTime(6000, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.9);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
+    s.connect(f).connect(g).connect(this.master!);
+    s.start(t); s.stop(t + dur + 0.1);
+  }
+
+  /** 화음 패드: 전설 합체용 (톱니파 + 로우패스 = 신스 코러스 느낌) */
+  chord(rootHz: number, semis: number[], dur = 1.4, vol = 0.12): void {
+    if (!this.ready()) return;
+    const ctx = this.ctx!, t = ctx.currentTime;
+    const f = ctx.createBiquadFilter(); f.type = 'lowpass';
+    f.frequency.setValueAtTime(600, t); f.frequency.exponentialRampToValueAtTime(4200, t + 0.25);
+    f.frequency.exponentialRampToValueAtTime(900, t + dur);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    f.connect(g).connect(this.master!);
+    for (const s of semis) for (const det of [-7, 7]) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth';
+      o.frequency.value = rootHz * Math.pow(2, s / 12); o.detune.value = det;
+      o.connect(f); o.start(t); o.stop(t + dur + 0.05);
+    }
+  }
+}
