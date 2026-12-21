@@ -1,4 +1,5 @@
-import { TileMergeRules } from './TileMergeRules';
+import { TileMergeRules, WILD, JOKER_RULE } from './TileMergeRules';
+export { WILD, JOKER_RULE };
 
 export interface Tile {
   value: number;
@@ -15,6 +16,7 @@ export interface MergeEvent {
   value: number;       // 합체 결과값
   r: number;
   c: number;
+  joker: boolean;      // 조커가 낀 합체
 }
 
 export interface MoveInfo {
@@ -48,6 +50,10 @@ export const BALANCE = {
   bonusMinMax: 48,        // 보드 최대값이 이 이상이어야 보너스 등장
   bonusChance: 1 / 21,    // 보너스 확률 (원작 1/21)
   bonusDivisor: 8,        // 보너스 최대값 = 보드 최대값 / 8
+  jokerMinMax: 12,        // 보드 최대값이 이 이상이면 조커 등장 가능
+  jokerChance: 1 / 10,    // 조커 확률 (조커는 24 이하 카드와만 합체: TileMergeRules.JOKER_RULE)
+  rescueStart: 1,         // 판 시작 시 리스핀 개수 (막혔을 때 1·2 카드 전부 치우기)
+  rescueGates: [] as number[],  // 이 값을 처음 만들 때마다 리스핀 +1
 };
 
 let tileIdCounter = 0;
@@ -98,6 +104,9 @@ export class Board {
 
   private drawNext(): NextPreview {
     const max = this.getMaxTileValue();
+    if (max >= BALANCE.jokerMinMax && this.rng() < BALANCE.jokerChance) {
+      return { value: WILD, bonus: false, candidates: [WILD] };
+    }
     if (max >= BALANCE.bonusMinMax && this.rng() < BALANCE.bonusChance) {
       const cap = max / BALANCE.bonusDivisor;
       const pool = TILE_VALUES.filter(v => v >= 6 && v <= cap);
@@ -150,6 +159,7 @@ export class Board {
   /** 디버그용: 다음 타일 강제 지정 */
   forceNext(value: number): void {
     this.next = { value, bonus: value > 3, candidates: [value] };
+    if (value === WILD) this.next.bonus = false;
   }
 
   getGrid(): Grid { return this.grid; }
@@ -223,7 +233,7 @@ export class Board {
         const merged: Tile = { id: cur.id, value };
         line[p - 1] = merged;
         const [r, c] = this.cellOf(direction, l, p - 1);
-        info.merges.push({ id: cur.id, absorbedId: prev.id, value, r, c });
+        info.merges.push({ id: cur.id, absorbedId: prev.id, value, r, c, joker: prev.value === WILD || cur.value === WILD });
       } else {
         line[p - 1] = cur;
       }
@@ -254,6 +264,23 @@ export class Board {
     this.lastMove = null;
     this.next = this.drawNext();
     return spawn;
+  }
+
+  /**
+   * 리스핀: 판 위의 1·2 카드를 전부 치운다. 1·2가 하나도 없으면 가장 작은 카드 3장을 치운다.
+   * 반환: 치운 타일들
+   */
+  rescue(): { id: string; value: number; r: number; c: number }[] {
+    const cells: { id: string; value: number; r: number; c: number }[] = [];
+    for (let r = 0; r < 4; r++) for (let c = 0; c < 4; c++) {
+      const t = this.grid[r][c];
+      if (t) cells.push({ id: t.id, value: t.value, r, c });
+    }
+    let pick = cells.filter(t => t.value === 1 || t.value === 2 || t.value === WILD);
+    if (pick.length === 0) pick = [...cells].sort((a, b) => a.value - b.value).slice(0, 3);
+    for (const t of pick) this.grid[t.r][t.c] = null;
+    this.lastMove = null;
+    return pick;
   }
 
   isGameOver(): boolean {

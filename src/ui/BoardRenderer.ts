@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Grid, Tile, Direction, MoveInfo, SpawnInfo } from '../systems/Board';
-import { COLORS, PX, isLegendary, isFoil, valueColor, lighten, darken } from './Theme';
+import { COLORS, PX, isLegendary, isFoil, valueColor, lighten, darken, tileLabel, JOKER, hsv } from './Theme';
 import {
   tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont,
   faceColor, TEX_SCALE,
@@ -53,6 +53,14 @@ export class BoardRenderer {
   get centerY(): number { return this.oy + BOARD_SIZE / 2; }
 
   getSprite(id: string): TileSprite | undefined { return this.sprites.get(id); }
+  /** 관리 목록에서 떼어 내고 컨테이너를 돌려준다 (애니메이션은 호출자가) */
+  detach(id: string): Phaser.GameObjects.Container | undefined {
+    const s = this.sprites.get(id);
+    if (!s) return undefined;
+    this.sprites.delete(id);
+    this.scene.tweens.killTweensOf(s.container);
+    return s.container;
+  }
   allSprites(): IterableIterator<TileSprite> { return this.sprites.values(); }
 
   marquee?: Marquee;
@@ -112,7 +120,7 @@ export class BoardRenderer {
     if (s.value === v) return;
     s.value = v;
     s.img.setTexture(tileTexture(this.scene, v, TILE_SIZE));
-    s.label.setText(String(v))
+    s.label.setText(tileLabel(v))
       .setFontFamily(numberFont(v))
       .setFontSize(numberFontSize(v, TILE_SIZE))
       .setColor(numberColor(v))
@@ -122,7 +130,13 @@ export class BoardRenderer {
     // 금박: 반짝임 / 홀로: 발광 + 반짝임 (WebGL 전용)
     if (isWebGL(this.scene)) {
       s.img.preFX?.clear();
-      if (isFoil(v)) s.img.preFX!.addShine(0.55, 0.3, 5, false);
+      if (isFoil(v) || v === JOKER) s.img.preFX!.addShine(0.55, 0.3, 5, false);
+      if (v === JOKER) {
+        const glow = s.img.preFX!.addGlow(0xff3fb4, 4, 0, false, 0.1, 10);
+        const tw = this.scene.tweens.addCounter({ from: 0, to: 1, duration: 1600, repeat: -1,
+          onUpdate: c => { glow.color = hsv(c.getValue() ?? 0, 0.7, 1); } });
+        s.img.once(Phaser.GameObjects.Events.DESTROY, () => tw.remove());
+      }
       if (isLegendary(v)) {
         const col = lighten(valueColor(v), 0.25);
         const glow = s.img.preFX!.addGlow(col, 4, 0, false, 0.1, 10);

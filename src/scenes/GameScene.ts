@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
-import { Board, Direction } from '../systems/Board';
+import { Board, Direction, BALANCE, WILD } from '../systems/Board';
 import { ScoreManager } from '../systems/ScoreManager';
 import { BoardRenderer, BOARD_SIZE } from '../ui/BoardRenderer';
 import { NextTileUI } from '../ui/NextTileUI';
 import { setupCamera } from '../ui/Camera';
 import { COLORS, FONT_MONO, PX, VIEW_W, VIEW_H, tierOf, valueColor, lighten, hex, TIER_GATES } from '../ui/Theme';
-import { panel, txt, keyButton, BouncyText, pixTex, pimg } from '../ui/Pixel';
+import { panel, txt, keyButton, BouncyText, pixTex, pimg, chipTex } from '../ui/Pixel';
 import { Background } from '../fx/Background';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
@@ -34,6 +34,8 @@ export class GameScene extends Phaser.Scene {
   private chain = 0;
   private gameOver = false;
   private runBestTile = 0;
+  private rescues = 0;
+  private rescueText!: Phaser.GameObjects.Text;
 
   private scoreText!: Phaser.GameObjects.Text;
   private bestText!: Phaser.GameObjects.Text;
@@ -53,6 +55,7 @@ export class GameScene extends Phaser.Scene {
     this.chain = 0;
     this.gameOver = false;
     this.shownScore.v = 0;
+    this.rescues = BALANCE.rescueStart;
 
     this.bg = new Background(this, 'game');
     this.sfx = new Sfx(this);
@@ -137,11 +140,42 @@ export class GameScene extends Phaser.Scene {
     this.milestoneFill = pimg(this, 189, 159, 'px-sq').setDepth(21).setScale(0, PX * 3);
     this.milestoneText = txt(this, 348, 143, '', { size: 12, color: COLORS.goldHex }).setOrigin(1, 0.5).setDepth(21);
     this.chainText = txt(this, 348, 77, '', { size: 12, color: COLORS.redHex }).setOrigin(1, 0.5).setDepth(21).setAlpha(0);
+    // 리스핀 남은 개수 (칩 아이콘)
+    pimg(this, 120, 77, chipTex(this, 4, COLORS.teal, 0xffffff), 0.5, 4.5 / 12).setDepth(21);
+    this.rescueText = txt(this, 135, 77, '', { size: 12, color: COLORS.tealHex }).setOrigin(0, 0.5).setDepth(21);
+    this.updateRescueText();
     this.updateMilestone(false);
 
     // NEXT 카드 홀더 (펠트)
     panel(this, 393, 57, 126, 126, 'hud-next', { fill: COLORS.felt, trim: COLORS.brass, rivets: COLORS.brass, lip: 3 }).setDepth(19);
     txt(this, NEXT_X, 76, 'NEXT', { size: 12, color: COLORS.goldHex }).setOrigin(0.5).setDepth(20);
+  }
+
+  private updateRescueText(): void {
+    this.rescueText.setText(`리스핀 ×${this.rescues}`).setColor(this.rescues > 0 ? COLORS.tealHex : '#6b5f80');
+  }
+
+  /** 막혔을 때: 리스핀으로 1·2 카드를 치우고 계속 */
+  private doRescue(): void {
+    this.isAnimating = true;
+    this.buffered = null;
+    this.rescues--;
+    this.updateRescueText();
+    this.fx.lastChance();
+    this.fx.shake(6, 300);
+    this.time.delayedCall(650, () => {
+      const removed = this.board.rescue();
+      removed.forEach((t, i) => {
+        const c = this.boardRenderer.detach(t.id);
+        if (c) this.fx.flyAway(c, i * 70);
+      });
+      this.sfx.coins(Math.min(12, removed.length * 2));
+      this.time.delayedCall(removed.length * 70 + 450, () => {
+        this.boardRenderer.render(this.board.getGrid());
+        this.setScore(this.scoreMgr.boardScore(this.board.getGrid()));
+        this.isAnimating = false;
+      });
+    });
   }
 
   /** 점수창 아래 진행도: 지금 최고 타일 → 다음 연출 단계 */
@@ -227,7 +261,7 @@ export class GameScene extends Phaser.Scene {
     });
   }
 
-  private onArrive(merges: { id: string; value: number; r: number; c: number }[], dir: Direction): void {
+  private onArrive(merges: { id: string; value: number; r: number; c: number; joker: boolean }[], dir: Direction): void {
     const grid = this.board.getGrid();
 
     // 연쇄(연속 이동에서 합체가 이어짐) 카운트
@@ -250,6 +284,7 @@ export class GameScene extends Phaser.Scene {
         firstTime, target: s?.container,
       }, this.scoreMgr.calcMergeScore(m.value));
       if (i === 0) fire(); else this.time.delayedCall(i * 55, fire);
+      if (m.joker) this.time.delayedCall(i * 55 + 40, () => this.fx.joker(this.boardRenderer.tileX(m.c), this.boardRenderer.tileY(m.r)));
     });
     if (merges.length >= 2) {
       const cx = merges.reduce((a, m) => a + this.boardRenderer.tileX(m.c), 0) / merges.length;
@@ -297,7 +332,10 @@ export class GameScene extends Phaser.Scene {
 
   private finishMove(): void {
     this.isAnimating = false;
-    if (this.board.isGameOver()) { this.onGameOver(); return; }
+    if (this.board.isGameOver()) {
+      if (this.rescues > 0) this.doRescue(); else this.onGameOver();
+      return;
+    }
     if (this.buffered) {
       const d = this.buffered;
       this.buffered = null;
@@ -346,11 +384,18 @@ export class GameScene extends Phaser.Scene {
       if (presets[e.code]) setup(presets[e.code]);
       if (e.code === 'KeyB') { this.board.forceNext(24); this.nextTileUI.updatePreview({ value: 24, bonus: true, candidates: [12, 24, 48] }); }
       if (e.code === 'KeyR') { Settings.bestTile = 0; this.runBestTile = 0; }
+      if (e.code === 'KeyJ') { this.board.forceNext(WILD); this.nextTileUI.updatePreview(this.board.nextPreview); }
     });
     const w = window as unknown as Record<string, unknown>;
     w.__threes = {
       setup, board: this.board, scene: this,
       move: (d: Direction) => this.handleMove(d),
+      stuck: () => {
+        // 왼쪽으로 밀면 꽉 막히는 판 (리스핀 확인용)
+        this.board.setValues([[3, 6, 3, 6], [6, 1, 6, 3], [3, 6, 2, 6], [0, 6, 3, 6]]);
+        this.board.forceNext(12);
+        this.boardRenderer.render(this.board.getGrid());
+      },
       resetBest: () => { Settings.bestTile = 0; this.runBestTile = 0; },
     };
   }

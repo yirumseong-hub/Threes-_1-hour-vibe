@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { ONE, TWO, COLORS, PX, FONT_UI, FONT_CONDENSED, valueColor, isLegendary, isFoil, darken, lighten, hex } from './Theme';
+import { ONE, TWO, COLORS, PX, FONT_UI, FONT_CONDENSED, JOKER, valueColor, isLegendary, isFoil, darken, lighten, hex, hsv } from './Theme';
 import { pixTex, drawSuit, Painter } from './Pixel';
 
 /** 카드 텍스처는 아트픽셀로 굽고 PX배 확대해서 쓴다 */
@@ -13,18 +13,21 @@ const SUIT_OF: Record<number, number> = {};
 [3, 6, 12, 24, 48, 96, 192, 384, 768, 1536, 3072, 6144, 12288].forEach((v, i) => { SUIT_OF[v] = i % 4; });
 
 export function faceColor(v: number): number {
+  if (v === JOKER) return 0x241040;
   if (v === 1) return ONE.face;
   if (v === 2) return TWO.face;
   if (isLegendary(v)) return darken(valueColor(v), 0.62);
   return CREAM;
 }
 export function lipColor(v: number): number {
+  if (v === JOKER) return 0x12061f;
   if (v === 1) return ONE.lip;
   if (v === 2) return TWO.lip;
   if (isLegendary(v)) return darken(valueColor(v), 0.82);
   return CREAM_LIP;
 }
 export function numberColor(v: number): string {
+  if (v === JOKER) return '#ffc93c';
   if (v <= 2 || isLegendary(v)) return '#ffffff';
   return hex(darken(valueColor(v), 0.05));
 }
@@ -57,6 +60,23 @@ function drawCard(p: Painter, v: number, a: number): void {
   p.rect(2, r, 1, a - r * 2 - 2, lighten(face, 0.3));
 
   const big = a >= 20;
+  if (v === JOKER) {
+    // 조커: 무지개 테두리 + 금 별 무늬
+    for (let i = 0; i < (a - 4) * 4; i++) {
+      const k = i / ((a - 4) * 4);
+      const side = Math.floor(k * 4), t = (k * 4) % 1, L = a - 5;
+      const x = side === 0 ? 2 + t * L : side === 1 ? 2 + L : side === 2 ? 2 + L - t * L : 2;
+      const y = side === 0 ? 2 : side === 1 ? 2 + t * L : side === 2 ? 2 + L : 2 + L - t * L;
+      p.px(Math.round(x), Math.round(y), hsv(k, 0.7, 1));
+    }
+    if (big) {
+      p.dither(4, 4, a - 8, a - 8, 0x3a1a63);
+      for (const [x, y] of [[5, 5], [a - 8, 5], [5, a - 8], [a - 8, a - 8]]) {
+        p.px(x + 1, y, COLORS.brass); p.px(x, y + 1, COLORS.brass); p.px(x + 1, y + 1, 0xffffff); p.px(x + 2, y + 1, COLORS.brass); p.px(x + 1, y + 2, COLORS.brass);
+      }
+    }
+    return;
+  }
   if (v === 1 || v === 2) {
     // 칩 무늬: 모서리 다이아 + 안쪽 점선 테
     const ink = lighten(face, 0.45);

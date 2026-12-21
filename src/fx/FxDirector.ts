@@ -373,32 +373,56 @@ export class FxDirector {
     this.scene.tweens.add({ targets: [a, b, c], alpha: 0, delay: 700, duration: 700, onComplete: () => { a.destroy(); b.destroy(); c.destroy(); } });
   }
 
-  /** 컷인: 전구 박힌 카지노 간판이 기울어져 날아들고 숫자가 통통 튄다 */
-  cutIn(value: number, firstTime: boolean, tier: Tier): void {
-    const col = valueColor(value);
+  /** 컷인: 전구 박힌 카지노 간판이 기울어져 날아들고 큰 글자가 통통 튄다 */
+  announce(big: string, label: string, col: number, fill: number, hold: number, bigSize = 48): void {
     const cy = 150;
     const W = 480, H = 108;
     const sign = this.scene.add.container(-W, cy).setAngle(-4);
-    const plate = pimg(this.scene, 0, 0, panelTex(this.scene, `cut-${tier}`, W / PX, H / PX, {
-      r: 4, fill: tier >= 5 ? COLORS.red : 0x2a1b4a, lip: 3, trim: COLORS.brass, rivets: COLORS.brass,
+    const plate = pimg(this.scene, 0, 0, panelTex(this.scene, `cut-${fill}`, W / PX, H / PX, {
+      r: 4, fill, lip: 3, trim: COLORS.brass, rivets: COLORS.brass,
     }), 0.5, 0.5);
-    const label = tier >= 5 ? 'JACKPOT!!' : value >= 96 ? 'MEGA!' : 'EPIC!';
-    const top = txt(this.scene, 0, -34, label + (firstTime ? '  ·  이번 판 첫 달성' : ''), { size: 12, color: COLORS.goldHex }).setOrigin(0.5);
-    const big = new BouncyText(this.scene, 0, 8, String(value), {
-      size: 48, color: '#ffffff', stroke: hex(lighten(col, 0.1)), sw: 8,
-      colors: tier >= 5 ? ['#ffffff', '#fff1a8', '#ffffff', '#ffd1e0'] : undefined,
-    });
-    big.amp = 4; big.rot = 6; big.speed = 2;
-    sign.add([plate, top, big]);
+    const top = txt(this.scene, 0, -34, label, { size: 12, color: COLORS.goldHex }).setOrigin(0.5);
+    const bt = new BouncyText(this.scene, 0, 8, big, { size: bigSize, color: '#ffffff', stroke: hex(lighten(col, 0.1)), sw: 8 });
+    bt.amp = 4; bt.rot = 6; bt.speed = 2;
+    sign.add([plate, top, bt]);
     this.top.add(sign);
     this.scene.tweens.add({ targets: sign, x: VIEW_W / 2, angle: -2, duration: 220, ease: 'Back.Out',
       onComplete: () => { this.sfx.play('impact', { volume: 0.7 }); this.shake(8, 150); this.crt?.punch(6); } });
-    const hold = firstTime ? 1200 : 750;
     this.scene.tweens.add({
       targets: sign, x: VIEW_W * 1.8, angle: 6, delay: hold, duration: 260, ease: 'Back.In',
       onComplete: () => sign.destroy(true),
     });
+  }
+
+  cutIn(value: number, firstTime: boolean, tier: Tier): void {
+    const label = tier >= 5 ? 'JACKPOT!!' : value >= 96 ? 'MEGA!' : 'EPIC!';
+    this.announce(String(value), label + (firstTime ? '  ·  이번 판 첫 달성' : ''), valueColor(value),
+      tier >= 5 ? COLORS.red : 0x2a1b4a, firstTime ? 1200 : 750);
     if (firstTime) this.sfx.play('record', { volume: 0.55 });
+  }
+
+  /** 조커가 낀 합체: 무지개 별 + 글자 */
+  joker(x: number, y: number): void {
+    this.burst('star', 16, x, y, [0xff3fb4, 0xffc93c, 0x3fe0c9, 0x9b5cff]);
+    this.floatText(x, y + 34, 'JOKER!', '#ff8fd8', 24, 30);
+    this.sfx.coins(4);
+  }
+
+  /** 리스핀 예고 */
+  lastChance(): void {
+    this.announce('리스핀!', 'LAST CHANCE  ·  1·2 카드를 전부 치웁니다', COLORS.brass, 0x0f3b2a, 1000, 36);
+    this.sfx.riser(0.6, 0.2);
+    this.onMarquee?.('race', 1400);
+  }
+
+  /** 카드 하나가 칩처럼 튕겨 나가며 사라짐 */
+  flyAway(c: Phaser.GameObjects.Container, delay: number): void {
+    this.scene.tweens.add({
+      targets: c, y: c.y - 140 - Math.random() * 60, x: c.x + (Math.random() - 0.5) * 160,
+      angle: (Math.random() - 0.5) * 540, alpha: 0, scale: 0.6, delay, duration: 520, ease: 'Cubic.In',
+      onStart: () => { this.burst('coin', 6, c.x, c.y); this.burst('dust', 8, c.x, c.y, 0xffffff); this.sfx.blip(600 + Math.random() * 400, 0.06, 0.05); },
+      onComplete: () => c.destroy(),
+    });
   }
 
   /** 한 번의 이동에서 합체가 여러 번: 콤보 표시 */

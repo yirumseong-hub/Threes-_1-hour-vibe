@@ -56,11 +56,16 @@ const VALUE_COLOR: Record<number, number> = {
   12288: 0xffffff,
 };
 
+export const JOKER = -1;
 export function valueColor(v: number): number {
+  if (v === JOKER) return 0xff3fb4;
   if (v === 1) return ONE.face;
   if (v === 2) return TWO.face;
   return VALUE_COLOR[v] ?? 0xffffff;
 }
+
+/** 카드에 찍히는 글자 */
+export function tileLabel(v: number): string { return v === JOKER ? '★' : String(v); }
 
 export function hex(c: number): string {
   return '#' + c.toString(16).padStart(6, '0');

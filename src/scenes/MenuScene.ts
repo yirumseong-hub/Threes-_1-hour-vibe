@@ -6,7 +6,7 @@ import { Background } from '../fx/Background';
 import { Marquee } from '../fx/Marquee';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
-import { COLORS, PX, VIEW_W } from '../ui/Theme';
+import { COLORS, PX, VIEW_W, tileLabel } from '../ui/Theme';
 import { tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont, TEX_SCALE } from '../ui/TileTextures';
 import { panel, txt, BouncyText, chipButton, ticketButton, keyButton } from '../ui/Pixel';
 import { Settings } from '../utils/SettingsManager';
@@ -23,7 +23,7 @@ export class MenuScene extends Phaser.Scene {
     const img = this.add.image(0, 0, tileTexture(this, v, size));
     const [ox, oy] = tileOrigin(size);
     img.setOrigin(ox, oy).setScale(1 / TEX_SCALE);
-    const t = txt(this, 0, -PX, String(v), {
+    const t = txt(this, 0, -PX, tileLabel(v), {
       font: numberFont(v), size: numberFontSize(v, size), color: numberColor(v), stroke: numberStroke(v), sw: 6,
     }).setOrigin(0.5);
     return this.add.container(x, y, [img, t]).setDepth(15);
@@ -64,20 +64,21 @@ export class MenuScene extends Phaser.Scene {
 
     // ── 규칙 카드 (펠트) ──
     const ry = 404;
-    panel(this, 30, ry, 480, 138, 'rules', { fill: COLORS.felt, trim: COLORS.brass, lip: 3 }).setDepth(10);
+    panel(this, 30, ry, 480, 160, 'rules', { fill: COLORS.felt, trim: COLORS.brass, lip: 3 }).setDepth(10);
     txt(this, cx, ry + 21, 'HOW TO PLAY', { size: 12, color: COLORS.goldHex }).setOrigin(0.5).setDepth(11);
     const lines: [string, string][] = [
       ['♠', '밀면 모든 카드가 딱 한 칸만 움직여요'],
       ['♥', '1+2=3, 그다음은 같은 수(3 이상)끼리 합체'],
       ['♦', '새 카드는 밀린 줄의 반대편에서 등장해요'],
+      ['★', '조커는 아무 카드와 합체 · 막히면 리스핀 1회'],
     ];
     lines.forEach(([s, l], i) => {
-      txt(this, 57, ry + 54 + i * 25, s, { size: 12, color: i === 1 ? COLORS.redHex : '#fff8ec' }).setOrigin(0.5).setDepth(11);
-      txt(this, 72, ry + 54 + i * 25, l, { size: 12, color: '#fff8ec' }).setOrigin(0, 0.5).setDepth(11);
+      txt(this, 57, ry + 52 + i * 24, s, { size: 12, color: i === 1 ? COLORS.redHex : i === 3 ? COLORS.goldHex : '#fff8ec' }).setOrigin(0.5).setDepth(11);
+      txt(this, 72, ry + 52 + i * 24, l, { size: 12, color: '#fff8ec' }).setOrigin(0, 0.5).setDepth(11);
     });
 
     // ── 버튼: 칩(PLAY) + 티켓(RANKING) ──
-    const by = 609;
+    const by = 620;
     const play = chipButton(this, 168, by, 21, COLORS.red, 'PLAY', () => this.scene.start('GameScene'), {
       size: 24, sfx: () => { this.sfx.play('click', { volume: 0.6 }); this.sfx.coins(3); },
     }).setDepth(20);

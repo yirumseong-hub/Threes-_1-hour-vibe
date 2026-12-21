@@ -1,5 +1,5 @@
 // 규칙 단위 테스트: npm run test:rules
-import { Board, Direction } from '../src/systems/Board';
+import { Board, Direction, WILD } from '../src/systems/Board';
 
 let fail = 0, pass = 0;
 function vals(b: Board): number[][] { return b.getGrid().map(r => r.map(t => (t ? t.value : 0))); }
@@ -71,6 +71,31 @@ for (const [dir, check] of [
   b.setValues([[1, 2, 0, 0], [3, 3, 0, 0], [0, 0, 0, 0], [48, 48, 0, 0]]);
   b.slide('left');
   eq(b.lastMove!.merges.map(m => m.value), [3, 6, 96], '합체 이벤트 기록');
+}
+
+// 조커
+eq(row([WILD, 1, 0, 0], 'left'), [3, 0, 0, 0], '조커 + 1 = 3');
+eq(row([2, WILD, 0, 0], 'left'), [3, 0, 0, 0], '2 + 조커 = 3');
+eq(row([WILD, 24, 0, 0], 'left'), [48, 0, 0, 0], '조커 + 24 = 48');
+eq(row([WILD, 48, 0, 0], 'left'), [WILD, 48, 0, 0], '조커는 48 이상과 합체 불가');
+eq(row([WILD, WILD, 0, 0], 'left'), [WILD, WILD, 0, 0], '조커끼리는 불가');
+{
+  const b = new Board(() => 0.5);
+  b.setValues([[WILD, 6, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]]);
+  b.slide('left');
+  eq(b.lastMove!.merges[0].joker, true, '조커 합체 표시');
+}
+// 리스핀
+{
+  const b = new Board(() => 0.5);
+  b.setValues([[3, 6, 3, 6], [6, 3, 6, 1], [3, 6, 2, 6], [6, 1, 6, 3]]);
+  eq(b.isGameOver(), true, '막힌 판');
+  const removed = b.rescue();
+  eq(removed.map(t => t.value).sort(), [1, 1, 2], '리스핀: 1·2 전부 제거');
+  eq(b.isGameOver(), false, '리스핀 후 다시 움직일 수 있음');
+  const b2 = new Board(() => 0.5);
+  b2.setValues([[3, 6, 3, 6], [6, 3, 6, 3], [3, 6, 3, 6], [6, 3, 6, 12]]);
+  eq(b2.rescue().length, 3, '1·2가 없으면 가장 작은 카드 3장 제거');
 }
 
 console.log(`\n규칙 테스트: ${pass} 통과, ${fail} 실패`);
