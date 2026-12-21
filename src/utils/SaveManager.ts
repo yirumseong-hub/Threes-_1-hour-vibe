@@ -1,18 +1,21 @@
 const SCORE_KEY = 'threes_highscore';
 const NAME_KEY  = 'threes_name';
 
+function get(k: string): string | null { try { return localStorage.getItem(k); } catch { return null; } }
+function set(k: string, v: string): void { try { localStorage.setItem(k, v); } catch { /* 저장 불가 환경 */ } }
+
 export class SaveManager {
   loadHighScore(): number {
-    const v = localStorage.getItem(SCORE_KEY);
+    const v = get(SCORE_KEY);
     return v ? parseInt(v, 10) : 0;
   }
   saveHighScore(score: number): void {
-    localStorage.setItem(SCORE_KEY, String(score));
+    set(SCORE_KEY, String(score));
   }
   loadName(): string {
-    return localStorage.getItem(NAME_KEY) || '플레이어';
+    return get(NAME_KEY) || '플레이어';
   }
   saveName(name: string): void {
-    localStorage.setItem(NAME_KEY, name.trim() || '플레이어');
+    set(NAME_KEY, name.trim() || '플레이어');
   }
 }

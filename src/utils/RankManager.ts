@@ -13,7 +13,7 @@ export class RankManager {
   }
 
   private static persist(entries: RankEntry[]): void {
-    localStorage.setItem(KEY, JSON.stringify(entries));
+    try { localStorage.setItem(KEY, JSON.stringify(entries)); } catch { /* 저장 불가 환경 */ }
   }
 
   // 점수 내림차순, 동점이면 timestamp 오름차순 (먼저 갱신 우선)
