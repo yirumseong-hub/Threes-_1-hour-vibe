@@ -63,7 +63,7 @@ export class MenuScene extends Phaser.Scene {
       ['♥', '1+2=3, 그다음은 같은 수(3 이상)끼리 합체'],
       ['♦', '새 카드는 밀린 줄의 반대편에서 등장해요'],
       ['★', '조커는 아무 카드와 합체해 두 배로!'],
-      ['♥', '하트 3개: 막히면 하나 쓰고 1·2·3 싹 정리'],
+      ['♥', '하트 3개: 막히면 하나 쓰고 작은 카드 싹 정리'],
     ];
     lines.forEach(([s, l], i) => {
       txt(this, 57, ry + 50 + i * 24, s, { size: 12, color: i === 1 || i === 4 ? COLORS.redHex : i === 3 ? COLORS.goldHex : '#fff8ec' }).setOrigin(0.5).setDepth(11);
