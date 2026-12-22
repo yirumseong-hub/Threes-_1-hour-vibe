@@ -5,7 +5,7 @@ export interface RankEntry {
 }
 
 const KEY = 'threes_ranking';
-const RESET_FLAG = 'threes_rank_reset_v1';
+const RESET_FLAG = 'threes_rank_reset_v2';   // 초기화할 때마다 번호를 올린다
 const HIGH_KEY = 'threes_highscore';
 
 export class RankManager {
