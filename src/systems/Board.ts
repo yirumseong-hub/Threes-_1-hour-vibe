@@ -51,7 +51,7 @@ export const BALANCE = {
   bonusChance: 1 / 12,    // 보너스 확률 (원작 1/21)
   bonusDivisor: 4,        // 보너스 최대값 = 보드 최대값 / 4 (원작 /8)
   jokerMinMax: 12,        // 보드 최대값이 이 이상이면 조커 등장 가능
-  jokerChance: 1 / 7,     // 조커 확률 (어떤 카드와도 합체해 두 배)
+  jokerChance: 1 / 14,    // 조커 확률 (어떤 카드와도 합체해 두 배)
   rescueStart: 3,         // 하트 개수: 막힐 때마다 하나 쓰고 작은 카드를 치운다
   clearUpTo: 3,           // 하트를 쓸 때 최소한 이 값 이하는 치운다 (조커 -1 포함)
   clearRatio: 1 / 32,     // 하트를 쓸 때 '최고 카드 × 이 비율' 이하 카드를 전부 치운다
