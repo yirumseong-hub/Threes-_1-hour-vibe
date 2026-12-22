@@ -91,7 +91,7 @@ export class Background {
     const base = this.pal;
     this.target = { c1: vec3(color), c2: vec3(lighten(color, 0.35)), c3: vec3(base.c3), spin: base.spin * (2 + 3 * strength) };
     this.cur.spin = this.target.spin;
-    this.scene.time.delayedCall(900 + 600 * strength, () => {
+    this.scene.time.delayedCall(900 + 900 * strength, () => {
       this.target = { c1: vec3(base.c1), c2: vec3(base.c2), c3: vec3(base.c3), spin: base.spin };
     });
   }

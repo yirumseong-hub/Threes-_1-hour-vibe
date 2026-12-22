@@ -13,6 +13,12 @@ import { Music } from '../fx/Music';
 import { COLORS, FONT_MONO, VIEW_W, VIEW_H, valueColor, lighten, hex } from '../ui/Theme';
 import { panel, txt, BouncyText, chipButton, pixTex, pimg } from '../ui/Pixel';
 
+/** 최종 점수 = 카드 점수 합 × 100 */
+export const FINAL_MULT = 100;
+export function finalScore(sum: number): number {
+  return sum * FINAL_MULT;
+}
+
 function calcTileScore(value: number): number {
   if (value < 3) return 0;
   return Math.round(Math.pow(3, Math.log2(value / 3) + 1));
@@ -56,7 +62,7 @@ export class ScoreRevealScene extends Phaser.Scene {
       for (let y = 2; y < 15; y += 2) p.rect(2, y, 110, 1, 0x000000, 0.35);
     })).setDepth(19);
     txt(this, 99, 80, 'PAYOUT', { size: 12, color: COLORS.goldHex }).setOrigin(0, 0.5).setDepth(20);
-    txt(this, 432, 117, '88888888', { font: FONT_MONO, size: 36, color: '#2e1a0a', shadow: false }).setOrigin(1, 0.5).setDepth(20);
+    txt(this, 432, 117, '888888888', { font: FONT_MONO, size: 36, color: '#2e1a0a', shadow: false }).setOrigin(1, 0.5).setDepth(20);
     this.totalText = txt(this, 432, 117, '0', { font: FONT_MONO, size: 36, color: '#ffcf4a', shadow: false }).setOrigin(1, 0.5).setDepth(21);
     this.totalText.setShadow(0, 0, '#ff8a00', 10, false, true);
 
@@ -78,7 +84,7 @@ export class ScoreRevealScene extends Phaser.Scene {
 
   private revealNext(tiles: ScoringTile[], idx: number): void {
     if (idx >= tiles.length) {
-      this.time.delayedCall(450, () => this.showResult());
+      this.time.delayedCall(450, () => this.applyMultiplier());
       return;
     }
     const t = tiles[idx];
@@ -107,9 +113,41 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.time.delayedCall(Math.max(90, 320 - idx * 26) + big, () => this.revealNext(tiles, idx + 1));
   }
 
+  /** 집계 끝: '× 100' 배수 도장이 쾅 → 숫자가 100배로 굴러간다 */
+  private applyMultiplier(): void {
+    const sum = this.runningTotal;
+    const multiplied = sum * FINAL_MULT;
+    const final = finalScore(sum);
+    const stamp = new BouncyText(this, 270, 150, `× ${FINAL_MULT}`, { size: 36, stroke: '#0d0a14', sw: 8, colors: ['#ff5a6e', '#fff8ec'] });
+    stamp.setDepth(30).setScale(3).setAlpha(0).setAngle(-8);
+    this.tweens.add({
+      targets: stamp, scale: 1, alpha: 1, duration: 220, ease: 'Back.Out',
+      onComplete: () => {
+        this.sfx.play('impact', { volume: 0.7 }); this.sfx.boom(0.8);
+        this.fx.shake(10, 200); this.fx.flash(0.15, 0xff5a6e, 150);
+        this.fx.fountain(270, 150, 20);
+        const roll = { v: sum };
+        let k = 0;
+        this.tweens.add({
+          targets: roll, v: multiplied, duration: 900, ease: 'Cubic.In',
+          onUpdate: () => { this.totalText.setText(String(Math.round(roll.v))); if (++k % 2 === 0) this.sfx.roll(k / 2); },
+          onComplete: () => {
+            this.tweens.add({ targets: stamp, alpha: 0, y: 130, duration: 250, onComplete: () => stamp.destroy() });
+            this.totalText.setText(String(final));
+            this.totalText.setScale(1.35);
+            this.tweens.add({ targets: this.totalText, scale: 1, duration: 260, ease: 'Back.Out' });
+            this.sfx.coins(8); this.sfx.play('record', { volume: 0.4 });
+            this.runningTotal = final;
+            this.time.delayedCall(700, () => this.showResult());
+          },
+        });
+      },
+    });
+  }
+
   /** 슬롯머신 BIG WIN: 큰 숫자가 굴러 올라가며 단계가 업그레이드된다 */
   private bigWin(total: number, done: () => void): void {
-    const tiers: [number, string][] = [[5000, 'BIG WIN'], [20000, 'MEGA WIN'], [60000, 'SUPER WIN'], [150000, 'EPIC WIN']];
+    const tiers: [number, string][] = [[500000, 'BIG WIN'], [2000000, 'MEGA WIN'], [6000000, 'SUPER WIN'], [15000000, 'EPIC WIN']];
     const reach = tiers.filter(([v]) => total >= v);
     const cx = VIEW_W / 2, cy = VIEW_H / 2;
     const veil = this.add.rectangle(cx, cy, VIEW_W * 1.4, VIEW_H * 1.4, 0x05020d, 1).setAlpha(0).setDepth(40);
@@ -159,7 +197,7 @@ export class ScoreRevealScene extends Phaser.Scene {
   }
 
   private showResult(): void {
-    if (this.runningTotal >= 5000 && !this.winShown) { this.winShown = true; this.bigWin(this.runningTotal, () => this.showResult()); return; }
+    if (this.runningTotal >= 500000 && !this.winShown) { this.winShown = true; this.bigWin(this.runningTotal, () => this.showResult()); return; }
     const cx = VIEW_W / 2, cy = VIEW_H / 2 + 60;
     const save = new SaveManager();
     const prevBest = save.loadHighScore();

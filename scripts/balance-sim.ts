@@ -209,10 +209,12 @@ if (MODE === 'variants') {
   const players: [string, Policy][] = [['초보', novicePolicy], ['보통', noisy(0.3)], ['캐주얼', greedyPolicy]];
   if (process.argv[4] === 'expert') players.push(['숙련', expertPolicy]);
   const variants: [string, Partial<typeof BALANCE> & { cap?: number }][] = [
-    ['원작 규칙', { jokerChance: 0, rescueStart: 0, bonusMinMax: 48, bonusChance: 1 / 21, bonusDivisor: 8 }],
-    ['2차 (조커 1/10·24 이하, 리스핀 1: 1·2 정리)', { cap: 24, rescueStart: 1, clearUpTo: 2, bonusMinMax: 48, bonusChance: 1 / 21, bonusDivisor: 8 }],
-    ['최종 (하트 3: 1·2·3 정리, 조커 상한 없음, 보너스 강화)', {}],
+    ['조커 1/10 (이전)', { jokerChance: 1 / 10 }],
+    ['조커 1/7', { jokerChance: 1 / 7 }],
+    ['조커 1/5', { jokerChance: 1 / 5 }],
   ];
+
+
 
 
   for (const [vn, vo] of variants) {
