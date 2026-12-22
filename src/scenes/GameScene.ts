@@ -186,7 +186,8 @@ export class GameScene extends Phaser.Scene {
     this.sfx.play('blocked', { volume: 0.4, rate: 0.7 });
     Music.get(this)?.muffle(2600);
     Music.get(this)?.tapeWarp(-200, 900);
-    this.time.delayedCall(450, () => this.fx.lastChance(this.hearts));
+    const limit = this.board.clearLimit();
+    this.time.delayedCall(450, () => this.fx.lastChance(this.hearts, limit));
     this.fx.shake(6, 300);
     this.time.delayedCall(1100, () => {
       const removed = this.board.rescue();

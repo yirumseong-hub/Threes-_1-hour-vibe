@@ -6,6 +6,9 @@ import { ScoreRevealScene } from './scenes/ScoreRevealScene';
 import { RankingScene } from './scenes/RankingScene';
 import { VIEW_W, VIEW_H, RENDER_SCALE } from './ui/Theme';
 import { CRTPipeline } from './fx/Shaders';
+import { RankManager } from './utils/RankManager';
+
+RankManager.migrateToRaw();
 
 // 2배 해상도 캔버스에서도 글자가 선명하도록 모든 텍스트를 고해상도로 굽는다
 const origText = Phaser.GameObjects.GameObjectFactory.prototype.text;

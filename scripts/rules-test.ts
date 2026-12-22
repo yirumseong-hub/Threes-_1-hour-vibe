@@ -99,5 +99,15 @@ eq(row([WILD, WILD, 0, 0], 'left'), [WILD, WILD, 0, 0], '조커끼리는 불가'
   eq(b2.rescue().length, 3, '1·2·3이 없으면 가장 작은 카드 3장 제거');
 }
 
+// 하트 소모: 최고 카드 비례 정리 (최고 768 → 24 이하 전부)
+{
+  const b = new Board(() => 0.5);
+  b.setValues([[768, 24, 48, 12], [6, 96, 3, 192], [24, 48, 6, 384], [1, 2, 96, 48]]);
+  eq(b.clearLimit(), 24, '최고 768 → 기준 24');
+  const removed = b.rescue();
+  eq(removed.every(t => t.value <= 24) && removed.length === 8, true, '24 이하 8장 정리');
+  eq(b.getGrid().flat().filter(Boolean).every(t => t!.value > 24), true, '25 이상만 남음');
+}
+
 console.log(`\n규칙 테스트: ${pass} 통과, ${fail} 실패`);
 if (fail) process.exit(1);

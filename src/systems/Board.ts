@@ -53,8 +53,9 @@ export const BALANCE = {
   jokerMinMax: 12,        // 보드 최대값이 이 이상이면 조커 등장 가능
   jokerChance: 1 / 7,     // 조커 확률 (어떤 카드와도 합체해 두 배)
   rescueStart: 3,         // 하트 개수: 막힐 때마다 하나 쓰고 작은 카드를 치운다
-  clearUpTo: 3,
-  adaptive: true,         // 판 위 1·2 개수를 보고 짝이 맞도록 다음 카드 조절           // 하트를 쓸 때 치우는 카드 상한 (조커 -1 포함)
+  clearUpTo: 3,           // 하트를 쓸 때 최소한 이 값 이하는 치운다 (조커 -1 포함)
+  clearRatio: 1 / 32,     // 하트를 쓸 때 '최고 카드 × 이 비율' 이하 카드를 전부 치운다
+  adaptive: true,         // 판 위 1·2 개수를 보고 짝이 맞도록 다음 카드 조절
   rescueGates: [] as number[],  // 이 값을 처음 만들 때마다 리스핀 +1
 };
 
@@ -283,7 +284,8 @@ export class Board {
   }
 
   /**
-   * 하트 소모: 판 위의 작은 카드(1·2·3, 조커)를 전부 치운다. 하나도 없으면 가장 작은 카드 3장.
+   * 하트 소모: 최고 카드에 비례한 기준 이하 카드를 전부 치운다.
+   * 기준 = max(3, 최고 카드 × clearRatio). 예) 최고 768, 비율 1/32 → 24 이하 전부. 하나도 없으면 가장 작은 카드 3장.
    * 반환: 치운 타일들
    */
   rescue(): { id: string; value: number; r: number; c: number }[] {
@@ -292,11 +294,17 @@ export class Board {
       const t = this.grid[r][c];
       if (t) cells.push({ id: t.id, value: t.value, r, c });
     }
-    let pick = cells.filter(t => t.value <= BALANCE.clearUpTo);
+    const limit = this.clearLimit();
+    let pick = cells.filter(t => t.value <= limit);
     if (pick.length === 0) pick = [...cells].sort((a, b) => a.value - b.value).slice(0, 3);
     for (const t of pick) this.grid[t.r][t.c] = null;
     this.lastMove = null;
     return pick;
+  }
+
+  /** 하트를 쓸 때 치워지는 카드 상한 */
+  clearLimit(): number {
+    return Math.max(BALANCE.clearUpTo, this.getMaxTileValue() * BALANCE.clearRatio);
   }
 
   isGameOver(): boolean {

@@ -558,8 +558,8 @@ export class FxDirector {
   }
 
   /** 하트 소모 예고 */
-  lastChance(left: number): void {
-    this.announce('♥ -1', `${left > 0 ? `남은 하트 ${left}개` : '마지막 하트!'}  ·  1·2·3 카드를 치웁니다`, 0xff3355, 0x2a1b4a, 1000, 48);
+  lastChance(left: number, limit: number): void {
+    this.announce('♥ -1', `${left > 0 ? `남은 하트 ${left}개` : '마지막 하트!'}  ·  ${Math.floor(limit)} 이하 카드를 치웁니다`, 0xff3355, 0x2a1b4a, 1000, 48);
     this.onMarquee?.('race', 1400);
   }
 
