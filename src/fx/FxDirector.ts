@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { Sfx } from './Sfx';
-import { Tier, tierOf, valueColor, lighten, hex, COLORS, PX, VIEW_W, VIEW_H, RENDER_SCALE } from '../ui/Theme';
+import { Tier, tierOf, valueColor, lighten, hex, hsv, COLORS, PX, VIEW_W, VIEW_H, RENDER_SCALE } from '../ui/Theme';
 import { txt, panelTex, pimg, BouncyText } from '../ui/Pixel';
 import { CRTPipeline } from './Shaders';
 import { Music } from './Music';
@@ -227,7 +227,7 @@ export class FxDirector {
     const full = m.firstTime;           // 이번 판 첫 도달 = 풀 연출, 반복 = 단축판
     /** 192부터 한 단계씩 끝없이 올라가는 뇌절 레벨: 192→0, 384→1, 768→2, 1536→3 … */
     const lv = tier === 5 ? Math.max(0, Math.round(Math.log2(m.value / 192))) : -1;
-    const amp = 1 + Math.max(0, lv) * 0.45;
+    const amp = 1 + Math.min(3, Math.max(0, lv)) * 0.33;   // 파티클 배수 상한 2배 (저사양 폰 보호), 길이·층은 계속 늘어남
 
     // 공통: 카드 펀치 스케일 (티어가 높을수록 크게)
     if (m.target) {
@@ -286,22 +286,33 @@ export class FxDirector {
     if (this.L.slowmo && full) this.timeStop(260 + Math.max(0, lv) * 80, 0.3);
     this.sfx.play('whoosh', { volume: 0.4 });
     if (full || this.level === 'max' || lv >= 1) this.cutIn(m.value, full, tier);
-    if (tier === 4 && !(this.level === 'max')) return;
+    if (tier === 4) {
+      // 48~96: 미니 히어로 빔 (96은 조금 더 길게)
+      if (this.L.beams) {
+        const p = m.value >= 96 ? 0.5 : 0;
+        this.heroBeams(m, col, p);
+        this.lock(FxDirector.beamHold(p) + 200);
+      }
+      return;
+    }
 
-    // T5 (192+): 히어로 빔 + 갓레이 + 파티클 폭주
+    // T5 (192+): 히어로 빔 + 갓레이 + 파티클 폭주. 숫자가 클수록 길게 유지된다
     if (!this.L.beams) return;
-    this.lock((full ? 1700 : 1000) + Math.max(0, lv) * (full ? 380 : 200));
-    music?.duck(1300 + Math.max(0, lv) * 250, 0.22);
+    const power = 1 + Math.max(0, lv);
+    const hold = FxDirector.beamHold(power);
+    this.lock(hold + 650);
+    music?.duck(hold + 300, 0.22);
     music?.tapeWarp(-140 - Math.max(0, lv) * 40, 650 + Math.max(0, lv) * 80);
-    this.heroBeams(m, col);
-    this.godRays(x, y, col, tier === 5 ? Math.min(2.2, 1.0 + Math.max(0, lv) * 0.3) : 0.6);
+    this.onBackgroundPulse?.(col, 1 + Math.max(0, lv) * 0.6);
+    this.heroBeams(m, col, power);
+    this.godRays(x, y, col, Math.min(2.4, 1.0 + Math.max(0, lv) * 0.3), 1300 + Math.max(0, lv) * 500);
     if (tier === 5) {
       this.burst('ember', 120 * amp, x, y, [col, light, 0xffffff, 0xff5e8a, 0x4cc9f0]);
       this.coinRain(40 * amp);
       this.crt?.punch(Math.min(28, 14 + lv * 3));
       this.burst('confetti', 60 * amp, VIEW_W * 0.2, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
       this.burst('confetti', 60 * amp, VIEW_W * 0.8, VIEW_H + 20, [0xff5e8a, 0xffd166, 0x4cc9f0, 0x9b5cff, 0x7ccf2e]);
-      this.shake(Math.min(18, 15 + lv), 700 + lv * 150);
+      this.shake(Math.min(18, 15 + lv), hold * 0.6);
       this.sfx.chord(130.8, [0, 7, 12, 16, 19, 24], 1.8 + lv * 0.3, 0.1);
       this.sfx.play('shimmer', { volume: 0.5 });
       this.sfx.play('fanfare', { volume: 0.5 });
@@ -433,61 +444,79 @@ export class FxDirector {
   }
 
   /** 십자 히어로 빔: 타일의 행과 열을 관통하는 광선 + 번개 */
-  private heroBeams(m: MergeFxInput, col: number): void {
+  /** 히어로 빔 유지 시간: 숫자가 클수록 길다 (48 → 0.75초 … 1536 → 3.2초 …) */
+  static beamHold(power: number): number { return 750 + power * 480; }
+
+  /**
+   * 십자 히어로 빔. power 0 = 48~96의 미니 빔, 1 = 192, 2 = 384 …
+   * power가 오를수록 굵고, 오래 유지되고, 빔이 여러 번 '재점화'되며 번개를 뿜는다.
+   */
+  private heroBeams(m: MergeFxInput, col: number, power: number): void {
     const { left, top, size } = this.geom;
-    const thick = 60;
+    const hold = FxDirector.beamHold(power);
+    const thick = 34 + Math.min(power, 6) * 9;
     // 세계를 어둡게 → 빔만 빛난다 (필살기 연출 문법)
     const dim = this.scene.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W * 1.5, VIEW_H * 1.5, 0x05020d, 0).setDepth(35);
-    this.scene.tweens.add({ targets: dim, fillAlpha: 0.62, duration: 90, ease: 'Quad.Out' });
-    this.scene.tweens.add({ targets: dim, fillAlpha: 0, delay: 1150, duration: 450, onComplete: () => dim.destroy() });
+    this.scene.tweens.add({ targets: dim, fillAlpha: Math.min(0.72, 0.4 + power * 0.08), duration: 90, ease: 'Quad.Out' });
+    this.scene.tweens.add({ targets: dim, fillAlpha: 0, delay: hold, duration: 450, onComplete: () => dim.destroy() });
     if (m.target) {
-      // 주인공 타일은 어둠 위로 끌어올린다
-      // (보드 컨테이너는 원점에 있으므로 로컬 좌표 = 월드 좌표, 이동 트윈도 그대로 유효)
+      // 주인공 카드는 어둠 위로 끌어올린다 (보드 컨테이너는 원점 → 로컬 = 월드 좌표)
       const t = m.target, parent = t.parentContainer, depth = t.depth;
       parent?.remove(t);
       this.scene.add.existing(t);
       t.setDepth(36);
-      this.scene.time.delayedCall(1550, () => {
+      this.scene.time.delayedCall(hold + 450, () => {
         if (!t.active) return;
         t.setDepth(depth);
         if (parent && parent.active) { this.scene.children.remove(t); parent.add(t); }
       });
     }
+    const pulses = 2 + power * 2;                     // 굵기 진동 횟수 (밝기 깜빡임 아님 → 광과민 안전)
     const mk = (horizontal: boolean, tint: number, w: number) => {
       const img = this.scene.add.image(m.x, m.y, 'fx-trace_01').setTint(tint).setBlendMode('ADD');
       if (horizontal) img.setAngle(90);
-      img.setDisplaySize(1, VIEW_H * 1.6); // trace는 세로 텍스처: 회전 후 높이가 빔 길이
-      img.displayWidth = 1;
+      img.setDisplaySize(1, VIEW_H * 1.6);
       this.layer.add(img);
       this.scene.tweens.add({ targets: img, displayWidth: w, duration: 90, ease: 'Expo.Out' });
-      // 굵기 진동(밝기 깜빡임 아님 → 광과민 안전)
-      this.scene.tweens.add({ targets: img, displayWidth: w * 0.8, duration: 200, yoyo: true, repeat: 2, delay: 90, ease: 'Sine.InOut' });
-      this.scene.tweens.add({ targets: img, displayWidth: 0, alpha: 0, delay: 1100, duration: 300, ease: 'Quad.In', onComplete: () => img.destroy() });
-      return img;
+      this.scene.tweens.add({ targets: img, displayWidth: w * 0.78, duration: 200, yoyo: true, repeat: pulses, delay: 90, ease: 'Sine.InOut' });
+      this.scene.tweens.add({ targets: img, displayWidth: 0, alpha: 0, delay: hold, duration: 300, ease: 'Quad.In', onComplete: () => img.destroy() });
     };
     for (const h of [true, false]) { mk(h, col, thick * 1.6); mk(h, 0xffffff, thick * 0.5); }
-    // 빔을 따라 번개
-    for (let i = 0; i < 4; i++) {
-      const bx = left + (i + 0.5) * (size / 4), by = top + (i + 0.5) * (size / 4);
-      this.scene.time.delayedCall(60 + i * 50, () => {
-        this.burst('bolt', 3, bx, m.y, [0xffffff, lighten(col, 0.4)]);
-        this.burst('bolt', 3, m.x, by, [0xffffff, lighten(col, 0.4)]);
-      });
+    // 무지개 테두리 빔 (384+)
+    if (power >= 2) for (const h of [true, false]) mk(h, hsv((power * 0.17) % 1, 0.6, 1), thick * 2.6);
+
+    // 재점화: 빔을 따라 번개가 여러 차례 훑고 지나간다
+    const sweeps = 1 + power;
+    for (let k = 0; k < sweeps; k++) {
+      for (let i = 0; i < 4; i++) {
+        const bx = left + (i + 0.5) * (size / 4), by = top + (i + 0.5) * (size / 4);
+        this.scene.time.delayedCall(60 + k * (hold / sweeps) + i * 50, () => {
+          this.burst('bolt', 3, bx, m.y, [0xffffff, lighten(col, 0.4)]);
+          this.burst('bolt', 3, m.x, by, [0xffffff, lighten(col, 0.4)]);
+          if (power >= 1 && i === 0) { this.burst('ember', 14, m.x, m.y, [col, 0xffffff]); this.sfx.crackle(); }
+        });
+      }
     }
+    // 빔 끝에서 마무리 폭발 (192+)
+    if (power >= 1) this.scene.time.delayedCall(hold - 120, () => {
+      this.ring(m.x, m.y, 0xffffff, 6 + power, 500, 'circle_02', 0.8);
+      this.burst('star', 20 + power * 8, m.x, m.y, [col, 0xffffff, COLORS.brass]);
+      this.sfx.boom(0.9); this.shake(10, 200);
+    });
     this.sfx.riser(0.35, 0.18);
-    this.scene.time.delayedCall(120, () => { this.sfx.boom(1.2); this.flash(0.12, 0xffffff, 200); this.zoomPunch(0.05, 380); });
+    this.scene.time.delayedCall(120, () => { this.sfx.boom(power ? 1.2 : 0.8); this.flash(power ? 0.12 : 0.08, 0xffffff, 200); this.zoomPunch(power ? 0.05 : 0.03, 380); });
   }
 
   /** 회전하는 갓레이 */
-  godRays(x: number, y: number, col: number, k: number): void {
+  godRays(x: number, y: number, col: number, k: number, dur = 1300): void {
     const a = this.scene.add.image(x, y, 'fx-magic_03').setTint(col).setBlendMode('ADD').setScale(0.2).setAlpha(0.6);
     const b = this.scene.add.image(x, y, 'fx-star_09').setTint(0xffffff).setBlendMode('ADD').setScale(0.2).setAlpha(0.8);
     const c = this.scene.add.image(x, y, 'fx-twirl_01').setTint(lighten(col, 0.3)).setBlendMode('ADD').setScale(0.3).setAlpha(0.45);
     this.layer.add([c, a, b]);
-    this.scene.tweens.add({ targets: a, scale: 4.5 * k, angle: 90, duration: 1300, ease: 'Cubic.Out' });
-    this.scene.tweens.add({ targets: b, scale: 3.2 * k, angle: -60, duration: 1300, ease: 'Cubic.Out' });
-    this.scene.tweens.add({ targets: c, scale: 3.8 * k, angle: 360, duration: 1500, ease: 'Cubic.Out' });
-    this.scene.tweens.add({ targets: [a, b, c], alpha: 0, delay: 700, duration: 700, onComplete: () => { a.destroy(); b.destroy(); c.destroy(); } });
+    this.scene.tweens.add({ targets: a, scale: 4.5 * k, angle: 90 * (dur / 1300), duration: dur, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: b, scale: 3.2 * k, angle: -60 * (dur / 1300), duration: dur, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: c, scale: 3.8 * k, angle: 360 * (dur / 1300), duration: dur * 1.15, ease: 'Cubic.Out' });
+    this.scene.tweens.add({ targets: [a, b, c], alpha: 0, delay: dur * 0.55, duration: 700, onComplete: () => { a.destroy(); b.destroy(); c.destroy(); } });
   }
 
   /** 컷인: 전구 박힌 카지노 간판이 기울어져 날아들고 큰 글자가 통통 튄다 */
@@ -515,8 +544,9 @@ export class FxDirector {
     const lv = tier >= 5 ? Math.max(0, Math.round(Math.log2(value / 192))) : -1;
     const LABELS = ['JACKPOT!!', 'MEGA JACKPOT!!', 'ULTRA JACKPOT!!!', 'LEGENDARY', 'GODLIKE', 'BEYOND ∞'];
     const label = tier >= 5 ? LABELS[Math.min(lv, LABELS.length - 1)] : value >= 96 ? 'MEGA!' : 'EPIC!';
+    const extra = Math.max(0, lv) * 320;
     this.announce(String(value), label + (firstTime ? '  ·  이번 판 첫 달성' : ''), valueColor(value),
-      tier >= 5 ? COLORS.red : 0x2a1b4a, firstTime ? 1200 : 750);
+      tier >= 5 ? COLORS.red : 0x2a1b4a, (firstTime ? 1200 : 750) + extra);
     if (firstTime) this.sfx.play('record', { volume: 0.55 });
   }
 

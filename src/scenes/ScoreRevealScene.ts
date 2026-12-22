@@ -13,11 +13,10 @@ import { Music } from '../fx/Music';
 import { COLORS, FONT_MONO, VIEW_W, VIEW_H, valueColor, lighten, hex } from '../ui/Theme';
 import { panel, txt, BouncyText, chipButton, pixTex, pimg } from '../ui/Pixel';
 
-/** 최종 점수 = 카드 점수 합 × 100, 10만 단위로 반올림 */
+/** 최종 점수 = 카드 점수 합 × 100 */
 export const FINAL_MULT = 100;
-export const FINAL_ROUND = 100000;
 export function finalScore(sum: number): number {
-  return Math.round((sum * FINAL_MULT) / FINAL_ROUND) * FINAL_ROUND;
+  return sum * FINAL_MULT;
 }
 
 function calcTileScore(value: number): number {
@@ -114,7 +113,7 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.time.delayedCall(Math.max(90, 320 - idx * 26) + big, () => this.revealNext(tiles, idx + 1));
   }
 
-  /** 집계 끝: '× 100' 배수 도장이 쾅 → 숫자가 100배로 굴러가고 → 10만 단위로 딸깍 반올림 */
+  /** 집계 끝: '× 100' 배수 도장이 쾅 → 숫자가 100배로 굴러간다 */
   private applyMultiplier(): void {
     const sum = this.runningTotal;
     const multiplied = sum * FINAL_MULT;
@@ -134,16 +133,12 @@ export class ScoreRevealScene extends Phaser.Scene {
           onUpdate: () => { this.totalText.setText(String(Math.round(roll.v))); if (++k % 2 === 0) this.sfx.roll(k / 2); },
           onComplete: () => {
             this.tweens.add({ targets: stamp, alpha: 0, y: 130, duration: 250, onComplete: () => stamp.destroy() });
-            // 반올림: 아래 자리가 0으로 딸깍딸깍 떨어진다
-            const label = txt(this, 432, 146, final >= multiplied ? '반올림 ▲' : '반올림 ▼', { size: 12, color: COLORS.goldHex }).setOrigin(1, 0.5).setDepth(30);
-            this.time.delayedCall(350, () => {
-              this.totalText.setText(String(final));
-              this.totalText.setScale(1.35);
-              this.tweens.add({ targets: this.totalText, scale: 1, duration: 260, ease: 'Back.Out' });
-              this.sfx.coins(8); this.sfx.play('record', { volume: 0.4 });
-              this.runningTotal = final;
-              this.time.delayedCall(700, () => { label.destroy(); this.showResult(); });
-            });
+            this.totalText.setText(String(final));
+            this.totalText.setScale(1.35);
+            this.tweens.add({ targets: this.totalText, scale: 1, duration: 260, ease: 'Back.Out' });
+            this.sfx.coins(8); this.sfx.play('record', { volume: 0.4 });
+            this.runningTotal = final;
+            this.time.delayedCall(700, () => this.showResult());
           },
         });
       },

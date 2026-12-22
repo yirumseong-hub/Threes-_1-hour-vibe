@@ -53,7 +53,8 @@ export const BALANCE = {
   jokerMinMax: 12,        // 보드 최대값이 이 이상이면 조커 등장 가능
   jokerChance: 1 / 10,    // 조커 확률 (어떤 카드와도 합체해 두 배)
   rescueStart: 3,         // 하트 개수: 막힐 때마다 하나 쓰고 작은 카드를 치운다
-  clearUpTo: 3,           // 하트를 쓸 때 치우는 카드 상한 (조커 -1 포함)
+  clearUpTo: 3,
+  adaptive: true,         // 판 위 1·2 개수를 보고 짝이 맞도록 다음 카드 조절           // 하트를 쓸 때 치우는 카드 상한 (조커 -1 포함)
   rescueGates: [] as number[],  // 이 값을 처음 만들 때마다 리스핀 +1
 };
 
@@ -120,8 +121,25 @@ export class Board {
         return { value, bonus: true, candidates: pool.slice(start, start + span) };
       }
     }
-    const v = this.fromDeck();
+    const v = this.adapt(this.fromDeck());
     return { value: v, bonus: false, candidates: [v] };
+  }
+
+  /**
+   * 적응형 1·2: 판에 1이 남아돌면 2를, 2가 남아돌면 1을 준다.
+   * 덱에서 반대 카드와 자리를 맞바꾸므로 덱 전체 구성(1·2·3 각 4장)은 유지된다.
+   */
+  private adapt(v: number): number {
+    if (!BALANCE.adaptive || (v !== 1 && v !== 2)) return v;
+    let ones = 0, twos = 0;
+    for (const row of this.grid) for (const t of row) { if (t?.value === 1) ones++; else if (t?.value === 2) twos++; }
+    const surplus = v === 1 ? ones - twos : twos - ones;     // 뽑은 카드와 같은 쪽이 얼마나 남아도나
+    if (surplus <= 0) return v;
+    if (this.rng() >= Math.min(0.92, 0.4 + surplus * 0.22)) return v;
+    const want = v === 1 ? 2 : 1;
+    const i = this.deck.lastIndexOf(want);
+    if (i >= 0) this.deck[i] = v;                              // 덱에 원래 카드를 대신 넣어 둔다
+    return want;
   }
 
   getMaxTileValue(): number {
