@@ -51,7 +51,7 @@ export const BALANCE = {
   bonusChance: 1 / 12,    // 보너스 확률 (원작 1/21)
   bonusDivisor: 4,        // 보너스 최대값 = 보드 최대값 / 4 (원작 /8)
   jokerMinMax: 12,        // 보드 최대값이 이 이상이면 조커 등장 가능
-  jokerChance: 1 / 10,    // 조커 확률 (어떤 카드와도 합체해 두 배)
+  jokerChance: 1 / 7,     // 조커 확률 (어떤 카드와도 합체해 두 배)
   rescueStart: 3,         // 하트 개수: 막힐 때마다 하나 쓰고 작은 카드를 치운다
   clearUpTo: 3,
   adaptive: true,         // 판 위 1·2 개수를 보고 짝이 맞도록 다음 카드 조절           // 하트를 쓸 때 치우는 카드 상한 (조커 -1 포함)
@@ -113,12 +113,9 @@ export class Board {
       const cap = max / BALANCE.bonusDivisor;
       const pool = TILE_VALUES.filter(v => v >= 6 && v <= cap);
       if (pool.length > 0) {
-        const idx = Math.floor(this.rng() * pool.length);
-        const value = pool[idx];
-        // 실제 값을 포함하는 연속 후보 최대 3개
-        const span = Math.min(3, pool.length);
-        const start = Math.max(0, Math.min(idx - Math.floor(this.rng() * span), pool.length - span));
-        return { value, bonus: true, candidates: pool.slice(start, start + span) };
+        const value = pool[Math.floor(this.rng() * pool.length)];
+        // 보너스는 후보 여러 개가 아니라 실제 값 하나를 확정으로 보여준다
+        return { value, bonus: true, candidates: [value] };
       }
     }
     const v = this.adapt(this.fromDeck());

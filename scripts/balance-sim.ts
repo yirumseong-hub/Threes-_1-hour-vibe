@@ -209,9 +209,11 @@ if (MODE === 'variants') {
   const players: [string, Policy][] = [['초보', novicePolicy], ['보통', noisy(0.3)], ['캐주얼', greedyPolicy]];
   if (process.argv[4] === 'expert') players.push(['숙련', expertPolicy]);
   const variants: [string, Partial<typeof BALANCE> & { cap?: number }][] = [
-    ['적응형 1·2 없음 (이전)', { adaptive: false }],
-    ['최종: 적응형 1·2', {}],
+    ['조커 1/10 (이전)', { jokerChance: 1 / 10 }],
+    ['조커 1/7', { jokerChance: 1 / 7 }],
+    ['조커 1/5', { jokerChance: 1 / 5 }],
   ];
+
 
 
 
