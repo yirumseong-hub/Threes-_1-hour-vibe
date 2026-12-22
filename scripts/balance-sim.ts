@@ -209,12 +209,10 @@ if (MODE === 'variants') {
   const players: [string, Policy][] = [['초보', novicePolicy], ['보통', noisy(0.3)], ['캐주얼', greedyPolicy]];
   if (process.argv[4] === 'expert') players.push(['숙련', expertPolicy]);
   const variants: [string, Partial<typeof BALANCE> & { cap?: number }][] = [
-    ['이전: 1·2·3만 정리', { clearRatio: 0 }],
-    ['최고 × 1/64 이하', { clearRatio: 1 / 64 }],
-    ['최고 × 1/32 이하', { clearRatio: 1 / 32 }],
-    ['최고 × 1/16 이하', { clearRatio: 1 / 16 }],
-    ['최고 × 1/8 이하', { clearRatio: 1 / 8 }],
+    ['조커 1/7 (이전)', { jokerChance: 1 / 7 }],
+    ['조커 1/14 (현재)', {}],
   ];
+
 
 
 
