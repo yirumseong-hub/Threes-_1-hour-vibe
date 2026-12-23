@@ -4,7 +4,7 @@ import { ScoreManager } from '../systems/ScoreManager';
 import { BoardRenderer, BOARD_SIZE } from '../ui/BoardRenderer';
 import { NextTileUI } from '../ui/NextTileUI';
 import { setupCamera } from '../ui/Camera';
-import { COLORS, FONT_MONO, PX, VIEW_W, VIEW_H, tierOf, valueColor, lighten, hex, TIER_GATES } from '../ui/Theme';
+import { COLORS, FONT_MONO, PX, VIEW_W, VIEW_H, tierOf, valueColor, lighten, hex, TIER_GATES, fmtScore } from '../ui/Theme';
 import { panel, txt, keyButton, BouncyText, pixTex, pimg } from '../ui/Pixel';
 import { Background } from '../fx/Background';
 import { FxDirector } from '../fx/FxDirector';
@@ -55,6 +55,8 @@ export class GameScene extends Phaser.Scene {
     this.buffered = null;
     this.chain = 0;
     this.gameOver = false;
+    this.quitBox = null;
+    this.tutorial = null;
     this.shownScore.v = 0;
     this.hearts = BALANCE.rescueStart;
 
@@ -107,13 +109,39 @@ export class GameScene extends Phaser.Scene {
       i++;
     }
     this.setScore(this.scoreMgr.boardScore(this.board.getGrid()), false);
+    if (!Settings.tutorialDone) this.time.delayedCall(2400, () => { if (!this.board.lastMove) this.showTutorial(); });
+  }
+
+  // ── 첫 판 안내 ───────────────────────────────────────────────
+
+  private tutorial: Phaser.GameObjects.Container | null = null;
+
+  /** 처음 하는 사람에게: 어떻게 미는지 + 1+2=3 규칙을 보드 위에 띄운다. 첫 이동에서 사라짐 */
+  private showTutorial(): void {
+    if (this.tutorial || this.gameOver || this.quitBox) return;
+    const cx = VIEW_W / 2, cy = this.boardRenderer.centerY;
+    const plate = panel(this, -210, -54, 420, 108, 'tut', { fill: COLORS.panel, trim: COLORS.brass, lip: 3, r: 4 });
+    const t1 = txt(this, 0, -22, '스와이프 또는 방향키로 밀어요', { size: 24, color: COLORS.text }).setOrigin(0.5);
+    const t2 = txt(this, 0, 16, '1+2=3 · 같은 수(3 이상)끼리 합체 · 한 칸씩 이동', { size: 12, color: COLORS.goldHex }).setOrigin(0.5);
+    const arrows = new BouncyText(this, 0, 44, '◀  ▲  ▼  ▶', { size: 12, color: COLORS.tealHex });
+    arrows.amp = 3;
+    this.tutorial = this.add.container(cx, cy, [plate, t1, t2, arrows]).setDepth(60).setAlpha(0).setScale(0.8);
+    this.tweens.add({ targets: this.tutorial, alpha: 1, scale: 1, duration: 260, ease: 'Back.Out' });
+  }
+
+  private hideTutorial(): void {
+    if (!this.tutorial) return;
+    const t = this.tutorial;
+    this.tutorial = null;
+    Settings.tutorialDone = true;
+    this.tweens.add({ targets: t, alpha: 0, y: t.y - 20, duration: 200, onComplete: () => t.destroy(true) });
   }
 
   // ── HUD ─────────────────────────────────────────────────────
 
   private buildHud(): void {
     // 상단 바
-    keyButton(this, 33, 30, 42, '←', () => this.scene.start('MenuScene'), { sfx: () => this.sfx.play('click', { volume: 0.5 }) }).c.setDepth(30);
+    keyButton(this, 33, 30, 42, '←', () => this.openQuit(), { sfx: () => this.sfx.play('click', { volume: 0.5 }) }).c.setDepth(30);
     const logo = new BouncyText(this, 186, 29, 'THREES', {
       size: 24, colors: ['#ff5a6e', '#ffc93c', '#3fe0c9'], stroke: '#0d0a14', sw: 6,
     });
@@ -149,7 +177,7 @@ export class GameScene extends Phaser.Scene {
     txt(this, 348, 114, '88888888', { font: FONT_MONO, size: 36, color: '#2e1a0a', shadow: false }).setOrigin(1, 0.5).setDepth(20);
     this.scoreText = txt(this, 348, 114, '0', { font: FONT_MONO, size: 36, color: '#ffcf4a', shadow: false }).setOrigin(1, 0.5).setDepth(21);
     this.scoreText.setShadow(0, 0, '#ff8a00', 10, false, true);
-    this.bestText = txt(this, 45, 156, `BEST ${this.save.loadHighScore()}`, { size: 12, color: COLORS.textDim }).setOrigin(0, 0.5).setDepth(20);
+    this.bestText = txt(this, 45, 156, `BEST ${fmtScore(this.save.loadHighScore())}`, { size: 12, color: COLORS.textDim }).setOrigin(0, 0.5).setDepth(20);
     // 다음 연출 단계 진행도
     pimg(this, 186, 156, pixTex(this, 'mbar', 54, 5, p => { p.shape(0, 0, 54, 5, 1, COLORS.ink); p.rect(1, 1, 52, 3, 0x170d06); })).setDepth(20);
     this.milestoneFill = pimg(this, 189, 159, 'px-sq').setDepth(21).setScale(0, PX * 3);
@@ -229,28 +257,34 @@ export class GameScene extends Phaser.Scene {
     this.tweens.killTweensOf(this.shownScore);
     if (!animate || gain <= 0) {
       this.shownScore.v = v;
-      this.scoreText.setText(String(v));
+      this.scoreText.setText(fmtScore(v));
       return;
     }
     this.tweens.add({
       targets: this.shownScore, v, duration: Math.min(700, 180 + Math.log10(gain + 1) * 140), ease: 'Cubic.Out',
-      onUpdate: () => { this.scoreText.setText(String(Math.round(this.shownScore.v))); this.sfx.tick(); },
+      onUpdate: () => { this.scoreText.setText(fmtScore(this.shownScore.v)); this.sfx.tick(); },
     });
     const k = Math.min(1.35, 1.05 + Math.log10(gain + 1) * 0.08);
     this.tweens.killTweensOf(this.scoreText);
     this.scoreText.setScale(1);
     this.tweens.add({ targets: this.scoreText, scale: k, duration: 80, yoyo: true, ease: 'Quad.Out' });
-    if (v > this.save.loadHighScore()) this.bestText.setText(`BEST ${v}`).setColor(COLORS.goldHex);
+    if (v > this.save.loadHighScore()) this.bestText.setText(`BEST ${fmtScore(v)}`).setColor(COLORS.goldHex);
   }
 
   // ── 입력 ─────────────────────────────────────────────────────
 
   private bindInput(): void {
     this.input.keyboard!.on('keydown', (e: KeyboardEvent) => {
+      if (this.quitBox) { if (e.code === 'Escape') this.closeQuit(); return; }
+      if (e.code === 'Escape') { this.openQuit(); return; }
       const d = KEYMAP[e.code];
-      if (d) { e.preventDefault(); this.handleMove(d); }
+      if (d) {
+        e.preventDefault();
+        if (e.repeat) return;          // 꾹 누르고 있을 때 자동 반복 입력은 무시 (실수 방지)
+        this.handleMove(d);
+      }
     });
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { this.swipeStart = { x: p.worldX, y: p.worldY }; });
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => { if (!this.quitBox) this.swipeStart = { x: p.worldX, y: p.worldY }; });
     const tryFire = (p: Phaser.Input.Pointer, final: boolean) => {
       if (!this.swipeStart) return;
       const dx = p.worldX - this.swipeStart.x, dy = p.worldY - this.swipeStart.y;
@@ -268,8 +302,35 @@ export class GameScene extends Phaser.Scene {
 
   // ── 이동 처리 ────────────────────────────────────────────────
 
+  // ── 나가기 확인 ───────────────────────────────────────────────
+
+  private quitBox: Phaser.GameObjects.Container | null = null;
+
+  /** 판 도중 나가기: 실수로 날리지 않게 한 번 묻는다 */
+  private openQuit(): void {
+    if (this.quitBox || this.gameOver) return;
+    if (this.tutorial) this.tutorial.setVisible(false);
+    const cx = VIEW_W / 2, cy = VIEW_H / 2;
+    const veil = this.add.rectangle(cx, cy, VIEW_W * 1.4, VIEW_H * 1.4, 0x05020d, 1).setAlpha(0.7).setInteractive();
+    const plate = panel(this, -186, -96, 372, 192, 'quit', { fill: COLORS.panel, trim: COLORS.brass, rivets: COLORS.brass, lip: 4, r: 4 });
+    const t1 = txt(this, 0, -52, '게임을 그만둘까요?', { size: 24, color: COLORS.text }).setOrigin(0.5);
+    const t2 = txt(this, 0, -18, '지금 판의 점수는 기록되지 않아요', { size: 12, color: COLORS.textDim }).setOrigin(0.5);
+    const keep = keyButton(this, -78, 46, 48, '계속하기', () => this.closeQuit(), { w: 138, size: 12, fill: COLORS.felt, sfx: () => this.sfx.play('click', { volume: 0.5 }) });
+    const quit = keyButton(this, 78, 46, 48, '그만두기', () => { this.sfx.play('blocked', { volume: 0.4 }); this.scene.start('MenuScene'); }, { w: 138, size: 12, fill: COLORS.redLo, sfx: () => this.sfx.play('click', { volume: 0.5 }) });
+    const box = this.add.container(cx, cy, [plate, t1, t2, keep.c, quit.c]).setScale(0.6).setAlpha(0);
+    this.quitBox = this.add.container(0, 0, [veil, box]).setDepth(200);
+    this.tweens.add({ targets: box, scale: 1, alpha: 1, duration: 180, ease: 'Back.Out' });
+    this.swipeStart = null;
+  }
+
+  private closeQuit(): void {
+    this.quitBox?.destroy(true);
+    this.quitBox = null;
+    this.tutorial?.setVisible(true);
+  }
+
   private handleMove(dir: Direction): void {
-    if (this.gameOver) return;
+    if (this.gameOver || this.quitBox) return;
     // 굵은 연출이 나오는 동안은 조작 불가 (입력도 쌓아두지 않는다)
     if (this.fx.busy) { this.buffered = null; return; }
     if (this.isAnimating) { this.buffered = dir; return; }
@@ -280,6 +341,7 @@ export class GameScene extends Phaser.Scene {
       return;
     }
     this.isAnimating = true;
+    this.hideTutorial();
     const move = this.board.lastMove!;
     this.fx.nudge(this.boardRenderer.root, dx, dy);
     this.sfx.play('slide', { volume: 0.22, detune: -100 + Math.random() * 100 });

@@ -205,6 +205,22 @@ const reset = () => { Object.assign(BALANCE, base); JOKER_RULE.maxTarget = baseC
 const MODE = process.argv[3] ?? 'all';
 console.log(`\n=== THREES 밸런스 시뮬레이션 (${N}판씩, 고정 시드) ===\n`);
 const set = (o: Partial<typeof BALANCE> & { cap?: number }) => () => { const { cap, ...rest } = o; Object.assign(BALANCE, rest); JOKER_RULE.maxTarget = cap ?? JOKER_RULE.maxTarget; };
+if (MODE === 'scores') {
+  // 최종 점수 분위수: BIG WIN 단계 기준 잡기용
+  const players: [string, Policy][] = [['초보', novicePolicy], ['보통', noisy(0.3)], ['캐주얼', greedyPolicy]];
+  const all: number[] = [];
+  for (const [pn, pol] of players) {
+    const st: GameStat[] = [];
+    for (let g = 0; g < N; g++) st.push(playGame(pol, 5000 + g));
+    const sc = st.map(x => x.score).sort((a, b) => a - b);
+    all.push(...sc);
+    const q = (p: number) => sc[Math.min(sc.length - 1, Math.floor(p * sc.length))];
+    console.log(`${pn.padEnd(4)} p25 ${q(0.25)}  p50 ${q(0.5)}  p75 ${q(0.75)}  p90 ${q(0.9)}  p97 ${q(0.97)}  max ${sc[sc.length - 1]}`);
+  }
+  all.sort((a, b) => a - b);
+  const q = (p: number) => all[Math.min(all.length - 1, Math.floor(p * all.length))];
+  console.log(`전체 p25 ${q(0.25)}  p50 ${q(0.5)}  p75 ${q(0.75)}  p90 ${q(0.9)}  p97 ${q(0.97)}`);
+}
 if (MODE === 'variants') {
   const players: [string, Policy][] = [['초보', novicePolicy], ['보통', noisy(0.3)], ['캐주얼', greedyPolicy]];
   if (process.argv[4] === 'expert') players.push(['숙련', expertPolicy]);

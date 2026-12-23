@@ -10,6 +10,7 @@ import { Marquee } from '../fx/Marquee';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
 import { Music } from '../fx/Music';
+import { fmtScore } from '../ui/Theme';
 import { COLORS, FONT_MONO, VIEW_W, VIEW_H, valueColor, lighten, hex } from '../ui/Theme';
 import { panel, txt, BouncyText, chipButton, pixTex, pimg } from '../ui/Pixel';
 
@@ -22,6 +23,11 @@ function calcTileScore(value: number): number {
   if (value < 3) return 0;
   return Math.round(Math.pow(3, Math.log2(value / 3) + 1));
 }
+
+/** 결과 화면 슬롯머신 단계 (최종 점수 기준) */
+export const WIN_TIERS: [number, string][] = [
+  [50000, 'BIG WIN'], [150000, 'MEGA WIN'], [500000, 'SUPER WIN'], [1500000, 'EPIC WIN'], [10000000, 'JACKPOT WIN'],
+];
 
 type ScoringTile = { r: number; c: number; score: number; value: number; id: string };
 
@@ -100,7 +106,7 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.tweens.killTweensOf(this.shown);
     this.tweens.add({
       targets: this.shown, v: this.runningTotal, duration: 160,
-      onUpdate: () => { this.totalText.setText(String(Math.round(this.shown.v))); this.sfx.tick(); },
+      onUpdate: () => { this.totalText.setText(fmtScore(this.shown.v)); this.sfx.tick(); },
     });
     this.tweens.killTweensOf(this.totalText);
     this.totalText.setScale(1.2);
@@ -114,7 +120,8 @@ export class ScoreRevealScene extends Phaser.Scene {
 
   /** 슬롯머신 BIG WIN: 큰 숫자가 굴러 올라가며 단계가 업그레이드된다 */
   private bigWin(total: number, done: () => void): void {
-    const tiers: [number, string][] = [[5000, 'BIG WIN'], [20000, 'MEGA WIN'], [60000, 'SUPER WIN'], [150000, 'EPIC WIN']];
+    // 시뮬 분위수 기준: BIG ≈ 상위 55%, MEGA ≈ 25%, SUPER ≈ 10%, EPIC ≈ 3%, JACKPOT ≈ 1% 미만
+    const tiers: [number, string][] = WIN_TIERS;
     const reach = tiers.filter(([v]) => total >= v);
     const cx = VIEW_W / 2, cy = VIEW_H / 2;
     const veil = this.add.rectangle(cx, cy, VIEW_W * 1.4, VIEW_H * 1.4, 0x05020d, 1).setAlpha(0).setDepth(40);
@@ -130,14 +137,20 @@ export class ScoreRevealScene extends Phaser.Scene {
     this.fx.winUpgrade(0);
     const music = Music.get(this);
     music?.setMode('game'); music?.setIntensity(3);
-    const roll = { v: 0 };
+    // 단계마다 같은 시간을 쓰도록 구간별로 굴린다 (점수가 엄청 커도 단계가 한꺼번에 지나가지 않게)
+    const keys = [0, ...reach.slice(1).map(([v]) => v), total];
+    const segs = keys.length - 1;
+    const roll = { v: 0, p: 0 };
     const dur = 1400 + reach.length * 700;
     let step = 0;
     const fountain = this.time.addEvent({ delay: 120, loop: true, callback: () => this.fx.fountain(cx + Phaser.Math.Between(-120, 120), VIEW_H + 10, 3) });
     this.tweens.add({
-      targets: roll, v: total, duration: dur, ease: 'Cubic.In',
+      targets: roll, p: 1, duration: dur, ease: 'Sine.InOut',
       onUpdate: () => {
-        num.setText(String(Math.round(roll.v)));
+        const f = Math.min(segs - 1e-9, roll.p * segs);
+        const i = Math.floor(f), local = f - i;
+        roll.v = roll.p >= 1 ? total : keys[i] + (keys[i + 1] - keys[i]) * (local * local);
+        num.setText(fmtScore(roll.v));
         if (++step % 2 === 0) this.sfx.roll(step / 2);
         const next = reach[level + 1];
         if (next && roll.v >= next[0]) {
@@ -164,7 +177,7 @@ export class ScoreRevealScene extends Phaser.Scene {
   }
 
   private showResult(): void {
-    if (this.runningTotal >= 5000 && !this.winShown) { this.winShown = true; this.bigWin(this.runningTotal, () => this.showResult()); return; }
+    if (this.runningTotal >= WIN_TIERS[0][0] && !this.winShown) { this.winShown = true; this.bigWin(this.runningTotal, () => this.showResult()); return; }
     const cx = VIEW_W / 2, cy = VIEW_H / 2 + 60;
     const save = new SaveManager();
     const prevBest = save.loadHighScore();
@@ -190,8 +203,8 @@ export class ScoreRevealScene extends Phaser.Scene {
     const head = isNewBest
       ? new BouncyText(this, 0, -H / 2 + 48, 'JACKPOT!', { size: 48, stroke: '#0d0a14', sw: 8, colors: ['#ffc93c', '#fff8ec'] })
       : new BouncyText(this, 0, -H / 2 + 48, 'FINAL SCORE', { size: 36, stroke: '#0d0a14', sw: 8, colors: ['#fff8ec'] });
-    const num = txt(this, 0, -12, String(this.runningTotal), { font: FONT_MONO, size: 48, color: '#ffcf4a', stroke: '#0d0a14', sw: 8 }).setOrigin(0.5);
-    const sub = txt(this, 0, 36, isNewBest ? '★ 최고 점수 갱신! ★' : `BEST ${best}`, { size: 12, color: isNewBest ? '#fff8ec' : COLORS.textDim }).setOrigin(0.5);
+    const num = txt(this, 0, -12, fmtScore(this.runningTotal), { font: FONT_MONO, size: 48, color: '#ffcf4a', stroke: '#0d0a14', sw: 8 }).setOrigin(0.5);
+    const sub = txt(this, 0, 36, isNewBest ? '★ 최고 점수 갱신! ★' : `BEST ${fmtScore(best)}`, { size: 12, color: isNewBest ? '#fff8ec' : COLORS.textDim }).setOrigin(0.5);
     box.add([head, num, sub]);
     this.tweens.add({ targets: box, alpha: 1, y: cy, duration: 320, ease: 'Back.Out' });
 
