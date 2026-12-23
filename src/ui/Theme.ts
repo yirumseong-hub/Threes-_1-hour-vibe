@@ -61,7 +61,16 @@ export function valueColor(v: number): number {
   if (v === JOKER) return 0xff3fb4;
   if (v === 1) return ONE.face;
   if (v === 2) return TWO.face;
-  return VALUE_COLOR[v] ?? 0xffffff;
+  // 12288 넘는 카드도 색이 계속 바뀐다 (무지개 순환)
+  return VALUE_COLOR[v] ?? hsv((Math.log2(Math.max(1, v / 3)) * 0.13) % 1, 0.65, 1);
+}
+
+/** LED 표시창용 점수: 8자리까지는 그대로, 넘으면 1.23B / 456.7M 식으로 줄인다 */
+export function fmtScore(n: number): string {
+  if (n < 1e8) return String(Math.round(n));
+  const units: [number, string][] = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M']];
+  for (const [u, sfx] of units) if (n >= u) return `${(n / u).toFixed(n / u >= 100 ? 0 : n / u >= 10 ? 1 : 2)}${sfx}`;
+  return String(Math.round(n));
 }
 
 /** 카드에 찍히는 글자 */

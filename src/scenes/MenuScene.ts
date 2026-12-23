@@ -7,6 +7,7 @@ import { Marquee } from '../fx/Marquee';
 import { FxDirector } from '../fx/FxDirector';
 import { Sfx } from '../fx/Sfx';
 import { Music } from '../fx/Music';
+import { fmtScore } from '../ui/Theme';
 import { COLORS, PX, VIEW_W, tileLabel } from '../ui/Theme';
 import { tileTexture, tileOrigin, numberColor, numberStroke, numberFontSize, numberFont, TEX_SCALE } from '../ui/TileTextures';
 import { panel, txt, BouncyText, chipButton, ticketButton } from '../ui/Pixel';
@@ -82,7 +83,7 @@ export class MenuScene extends Phaser.Scene {
 
     const best = this.save.loadHighScore();
     const bestTile = Settings.bestTile;
-    txt(this, cx, 700, best > 0 ? `BEST ${best}${bestTile ? `  ·  최고 카드 ${bestTile}` : ''}` : '첫 판을 시작해 보세요!', {
+    txt(this, cx, 700, best > 0 ? `BEST ${fmtScore(best)}${bestTile ? `  ·  최고 카드 ${bestTile}` : ''}` : '첫 판을 시작해 보세요!', {
       size: 12, color: COLORS.goldHex,
     }).setOrigin(0.5).setDepth(11);
 
